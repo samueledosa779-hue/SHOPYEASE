@@ -1,0 +1,8 @@
+{
+ "name":"shopease",
+ "private":true,
+ "version":"1.0.0",
+ "main":"app.cjs",
+ "engines":{"node":">=24"},
+ "scripts":{"start":"node app.cjs --open","test":"node check.cjs && node ui-check.cjs"}
+}

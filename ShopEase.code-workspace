@@ -1,0 +1,11 @@
+{
+  "folders": [{"name":"ShopEase","path":"."}],
+  "launch": {
+    "version":"0.2.0",
+    "configurations":[
+      {"name":"Start ShopEase","type":"node","request":"launch","program":"${workspaceFolder}/app.cjs","args":["--open"],"cwd":"${workspaceFolder}","console":"integratedTerminal"},
+      {"name":"Check backend","type":"node","request":"launch","program":"${workspaceFolder}/check.cjs","cwd":"${workspaceFolder}","console":"integratedTerminal"},
+      {"name":"Check interface logic","type":"node","request":"launch","program":"${workspaceFolder}/ui-check.cjs","cwd":"${workspaceFolder}","console":"integratedTerminal"}
+    ]
+  }
+}

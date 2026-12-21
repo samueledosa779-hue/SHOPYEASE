@@ -1,0 +1,31 @@
+ShopEase | Customer and admin app
+
+1. Extract ShopEase-Project.zip using Extract All. Use Node.js 24 or newer from https://nodejs.org/. No npm install is needed.
+2. On Windows double-click Start-ShopEase.cmd. On other platforms run node app.cjs in this folder. Keep the terminal open.
+3. On first launch use the private setup link printed in the terminal. It pre-fills a one-time code. Enter your own admin email and password. Keep that link and the server logs private. If you stop the server before setup, a fresh link is printed on restart.
+4. Select View shop. Register a separate customer email to try checkout. The server uses separate customer and administrator sessions.
+
+Store     http://127.0.0.1:8175/
+Admin     http://127.0.0.1:8175/admin
+
+No preset password. A new SQLite database is created in data/shop.db with 49 products. Existing browser-only demo accounts and orders are separate. Keep the data folder when updating. Stop the server with Ctrl+C before copying the entire data folder for a backup. Do not send that folder or your setup link to others.
+
+First order walkthrough
+
+Sign in as a customer, add an item, choose a state, enter an address and select Pay on delivery. EASE10 applies 10% off. SHIPFREE waives delivery. Example prices, stock and delivery fees are included for testing. Confirm your store's actual rates and inventory before selling.
+On the admin dashboard use Refresh data, Orders, View. Advance through Packed, In transit, Delivered. For pay on delivery only confirm delivery after collecting cash. Cancelling an unpaid order before dispatch returns the stock. Customer tracking polls the server every 15 seconds. No courier is booked automatically.
+Products supports adding photos up to 1 MB, editing prices, stock and descriptions, and archiving. Existing variants and category shortcuts use the original seed catalogue. Newly created items are standard variants under their department. Reviews are shared across customers. The dashboard can remove reviews.
+Daily deals change at midnight Nigerian time. Gold stars in the mascot follow the pointer. The store includes a wishlist, recommendations, search, comparison, reviews, profile pictures, saved addresses and dark mode.
+
+Payments and hosting
+
+Pay on delivery is enabled by default. For Paystack sandbox checkout set PAYSTACK_SECRET_KEY in the server environment to your own sk_test_ key before running the app. Never put it in browser code. Test only with test details. Payments are checked by reference, status, amount, currency and gateway mode on the server. Use Check payment to recheck a missing redirect. Pending orders reserve stock. If a payment is abandoned, check its status before retrying. There is no automatic refund system or background payment reconciliation.
+
+This package runs locally. For a private deployment the Dockerfile uses Node 24. Build with docker build -t shopease . and run with docker run --rm -p 127.0.0.1:8175:8175 -v shopease-data:/app/data shopease
+For a server use one instance with persistent writable storage at /app/data. Set PUBLIC_ORIGIN to the actual HTTPS origin without a trailing slash. Preserve the original Host in the HTTPS reverse proxy. Protect setup logs and complete admin registration before enabling public access. Live checkout stays disabled unless a live server key, HTTPS public origin and ENABLE_LIVE=YES are all configured. Live payments and public hosting have not been verified. Arrange payment reconciliation, backups, password recovery and a deployment review before taking real orders.
+
+Developer checks
+
+Run node check.cjs for isolated HTTP and SQLite tests on port 18176. Payment replies are simulated. Run node ui-check.cjs for UI logic tests with a simulated DOM. These are not visual browser tests.
+The entry point is app.cjs. Customer and dashboard files live in source. seed.json initializes products. catalog.json supplies delivery rates and daily product rotation. When changing fees or promotions, update both the server and the client preview.
+
