@@ -173,7 +173,11 @@ const server=http.createServer(async(req,res)=>{
  check(host===new URL(origin).host||localForward,'Unknown host',403)
  const p=new URL(req.url,origin).pathname
  if(p.startsWith('/api/')){
- check(req.method==='POST'&&req.headers.origin===origin&&req.headers['content-type']==='application/json','Origin rejected',403)
+ // Codespaces can rewrite Origin to the local tunnel endpoint. The browser
+ // sets Sec-Fetch-Site before forwarding and page scripts cannot set it.
+ const site=req.headers['sec-fetch-site']
+ const sameOrigin=req.headers.origin===origin||(codespace&&site==='same-origin')
+ check(req.method==='POST'&&sameOrigin&&(!site||site==='same-origin')&&req.headers['content-type']==='application/json','Origin rejected',403)
  let chunks=[],size=0
  for await(const c of req){size+=c.length;check(size<1600000,'Upload too large',413);chunks.push(c)}
  let data;try{data=JSON.parse(Buffer.concat(chunks))}catch{check(false)}
