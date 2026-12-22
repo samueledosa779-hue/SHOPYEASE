@@ -1,7 +1,10 @@
 'use strict'
 const {DatabaseSync}=require('node:sqlite'),crypto=require('node:crypto'),fs=require('node:fs'),path=require('node:path'),http=require('node:http')
 const {products,departments,regions}=require('./seed.json'),{rotation,fees}=require('./catalog.json')
-const port=Number(process.env.PORT||8175),origin=process.env.PUBLIC_ORIGIN||'http://127.0.0.1:'+port
+const port=Number(process.env.PORT||8175)
+const codespace=process.env.CODESPACES==='true'&&process.env.CODESPACE_NAME&&!process.env.PUBLIC_ORIGIN
+const forwarded=codespace&&process.env.CODESPACE_NAME+'-'+port+'.'+(process.env.GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN||'app.github.dev')
+const origin=process.env.PUBLIC_ORIGIN||(forwarded?'https://'+forwarded:'http://127.0.0.1:'+port)
 const dir=process.env.SHOP_DATA||path.join(__dirname,'data')
 fs.mkdirSync(dir,{recursive:true})
 const db=new DatabaseSync(path.join(dir,'shop.db'))
@@ -165,7 +168,9 @@ const server=http.createServer(async(req,res)=>{
  res.setHeader('Referrer-Policy','same-origin')
  const reply=obj=>{res.setHeader('Content-Type','application/json');res.end(JSON.stringify(obj))}
  try{
- check(req.headers.host===new URL(origin).host,'Unknown host',403)
+ const host=req.headers.host
+ const localForward=codespace&&(host==='localhost:'+port||host==='127.0.0.1:'+port)
+ check(host===new URL(origin).host||localForward,'Unknown host',403)
  const p=new URL(req.url,origin).pathname
  if(p.startsWith('/api/')){
  check(req.method==='POST'&&req.headers.origin===origin&&req.headers['content-type']==='application/json','Origin rejected',403)

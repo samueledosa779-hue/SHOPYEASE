@@ -1,6 +1,6 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path')
 process.env.SHOP_DATA=fs.mkdtempSync(path.join(os.tmpdir(),'ease-'))
-process.env.PORT='18176';delete process.env.PUBLIC_ORIGIN
+process.env.PORT='18176';delete process.env.PUBLIC_ORIGIN;delete process.env.CODESPACES
 process.env.PAYSTACK_SECRET_KEY='sk_test_fake'
 const {server,db,origin,setup}=require('./app.cjs')
 async function main(){

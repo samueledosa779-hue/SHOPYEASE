@@ -1,0 +1,9 @@
+{
+  "name": "ShopEase",
+  "image": "mcr.microsoft.com/devcontainers/javascript-node:24-bookworm",
+  "forwardPorts": [8175],
+  "portsAttributes": {
+    "8175": { "label": "ShopEase", "onAutoForward": "openBrowser" }
+  },
+  "postAttachCommand": "umask 077 && (nohup flock -n ~/.shopease.lock sh -c 'exec node app.cjs > ~/.shopease.log 2>&1' </dev/null >/dev/null 2>&1 &)"
+}
