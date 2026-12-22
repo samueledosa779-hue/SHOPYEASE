@@ -318,6 +318,7 @@ function searchNow(){
 function results(){$('suggestions').hidden=true;$('catalog').scrollIntoView()}
 function theme(on){document.documentElement.classList.toggle('night',on);$('themeBtn').innerHTML=on?'☀':'☾';$('themeBtn').setAttribute('aria-pressed',on);put('easeNight',on)}
 function profile(register=false){
+ if(preview)return popup('Storefront preview','<p>Your cart and favourites stay in this browser. Sign-in, orders and checkout need the ShopEase server.</p><p>In GitHub Codespaces, open port 8175. On Windows, run Start-ShopEase.cmd.</p><button class="pill" onclick="modal.close()">Continue shopping</button>')
  if(who){
  popup('My profile','<div class="success"><div id="portrait">'+avatar()+'</div><b>'+escapeText(who)+'</b></div><p>Choose a profile picture</p><div class="row">'+['🌿','🐆','🐼','🌻','🦋'].map(x=>'<button class="round" onclick="state.avatar=this.textContent;save();profile()">'+x+'</button>').join('')+'</div><input type="file" accept="image/png,image/jpeg,image/webp" aria-label="Upload profile picture" onchange="uploadPic(this)"><form onsubmit="event.preventDefault();state.name=$(\'nickname\').value.trim()||state.name;save();modal.close()"><input id="nickname" required maxlength="45" aria-label="Name" value="'+escapeText(state.name)+'"><button class="pill">Save profile</button></form><button class="secondary" onclick="addressBook()">Saved addresses</button><button class="secondary" onclick="notifications()">Notifications</button><button class="secondary" onclick="switchUser(\'\')">Sign out</button>')
  return
@@ -372,10 +373,13 @@ function dailyTick(now=Date.now()){
  $('clock').innerHTML=parts.map((value,i)=>'<span>'+value+'<small>'+['HRS','MIN','SEC'][i]+'</small></span>').join(':')
 }
 function openDaily(){resetShop();$('daily').scrollIntoView({block:'center'})}
+// The backend serves the shop at / or /index.html. Static previews use source/.
+const preview=/\/source\/(index\.html)?$/.test(location.pathname)||location.hostname?.endsWith('.github.io')||location.port==='5500'||location.protocol==='file:'
 let serverReady=false,mode='',syncChain=Promise.resolve(),lastSaved='',requestId='',busy=false
 async function api(op,body={}){
+ if(preview)throw Error('This action needs the ShopEase server.')
  const r=await fetch('/api/'+op,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),keepalive:false})
- const v=await r.json()
+ const v=await r.json().catch(()=>{throw Error('Open the ShopEase server on port 8175.')})
  if(!r.ok)throw Error(v.error)
  return v
 }
@@ -423,12 +427,24 @@ function applyStore(v,initial=false){
 }
 async function loadShop(){
  try{
- const v=await api('store')
+ const v=preview?{
+  gateway:'',user:null,reviews:[],
+  products:products.map(p=>({id:p.i,name:p.name,description:p.desc,department:p.type,
+   price:p.price,stock:8+p.i*7%17,active:1,photo:false,revision:0}))
+ }:await api('store')
  applyStore(v,true);serverReady=true
  $('sort').onchange=show;dailyTick();save();spotlight(0);show();launchExtras()
  setInterval(()=>dailyTick(),1000)
+ if(preview){
+  const notice=$('storageWarning')
+  notice.textContent='Storefront preview · Cart and favourites are saved here. Open the full app on port 8175 for accounts and checkout.'
+  notice.style.background='#e5f6ef'
+  notice.style.color='#074b3c'
+  notice.hidden=false
+ }else{
  setInterval(syncTracking,15000)
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncTracking()})
+ }
  document.body.classList.remove('loading')
  }catch(e){document.body.classList.remove('loading');$('storageWarning').hidden=false;$('storageWarning').textContent='Shop unavailable. Start the ShopEase server and reload. '+e.message}
 }
@@ -485,7 +501,7 @@ async function verifyPayment(id){
  try{await api('verify',{id});history.replaceState(null,'','/');await complete(id)}
  catch(err){popup('Payment status',escapeText(err.message)+'<button class="pill" onclick="orders()">My orders</button>')}
 }
-function paymentReturn(){const ref=new URLSearchParams(location.search).get('reference');if(ref)verifyPayment(ref)}
+function paymentReturn(){if(preview)return;const ref=new URLSearchParams(location.search).get('reference');if(ref)verifyPayment(ref)}
 function orders(){
  if(!who)return profile()
  const stages=['Placed','Packed','In transit','Delivered']
