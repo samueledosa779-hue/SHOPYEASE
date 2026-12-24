@@ -201,10 +201,72 @@ function save(){
  persist()
  $('count').textContent=Object.values(state.bag).reduce((a,b)=>a+b,0)
  $('alerts').classList.toggle('unread',!state.read)
- $('accountBtn').innerHTML=state.avatar?avatar():icon('user')
+ $('accountBtn').innerHTML=(who||state.avatar)?avatar():icon('user')
  
 }
-function avatar(){return state.avatar.startsWith('data:image/')?'<img class="portrait" alt="Profile" src="'+escapeText(state.avatar)+'">':escapeText(state.avatar||'🌿')}
+const buddyOptions=[
+ ['Colour',['Mint','Red','Blue','Gold','Pink','Lilac','Orange','Ice']],
+ ['Expression',['Smile','Angry','Wink','Happy','Cool']],
+ ['Hat',['None','Cap','Beanie','Top hat','Crown']],
+ ['Facial hair',['None','Moustache','Handlebar','Beard']]
+]
+const paints=['#52d6a4','#ff585e','#59a6ff','#ffce44','#ff8bbe','#b296ff','#ff9148','#91e7fa']
+const partsOf=v=>/^bag[0-7][0-4][0-4][0-3]$/.test(v)?v.slice(3).split('').map(Number):[0,0,0,0]
+let draftBag
+function buddy([c,e,h,f]){
+ const eye=x=>`<g transform="translate(${x} 68)"><ellipse rx="8" ry="10" fill="white"/><ellipse rx="6" ry="8"/><circle cx="-2" cy="-3" r="2.6" fill="white"/><circle cx="2" cy="3" r="1" fill="white"/></g>`
+ const line=(d,w=4,color='#17263a')=>`<path d="${d}" stroke="${color}" stroke-width="${w}" fill="none"/>`
+ const eyes=[
+  eye(44)+eye(76),
+  eye(44)+eye(76)+line('M34 55l18 7m16 0 18-7',5),
+  eye(44)+line('M68 70q8-11 16 0'),
+  line('M36 70q8-14 16 0m16 0q8-14 16 0'),
+  '<path d="M26 61h68v4l-5 1q-3 19-23 9l-4-8h-4l-4 8q-20 10-23-9l-5-1Z"/>'+line('M39 72l6-7m27 7 6-7',3,'white')
+ ][e]
+ const mouth=e===3?'<path d="M50 88h20q-2 20-20 0"/><path fill="#ff8598" d="M54 95q6-5 12 0-6 6-12 0"/>':
+ line(e===1?'M53 96q7-9 14 0':e===4?'M53 92q8 4 14-3':'M52 91q8 9 16 0',3.5,f===3?'white':'#17263a')
+ const beard=['','M60 81q-8-8-21 5 13 4 21-1 8 5 21 1-13-13-21-5','M60 81c-10-11-19 15-29-2 1 15 22 13 29 6 7 7 28 9 29-6-10 17-19-9-29 2','M34 83q9 9 17 0 9-6 18 0 8 9 17 0-1 22-26 25-25-3-26-25'][f]
+ const hat=['',
+ '<g transform="rotate(-9 60 44)"><path fill="#284db1" d="M29 43Q29 12 61 12T91 43Z"/><path fill="#416af4" d="M29 43Q29 12 61 12Q48 22 51 43Z"/><path fill="#132a67" d="M40 42q47-6 63 4t-63-4"/><path fill="white" d="M67 21l3 6 7 1-5 5 1 6-6-3-6 3 1-6-5-5 7-1Z"/></g>',
+ '<circle cx="60" cy="10" r="9" fill="#ffc96e"/><path fill="#e64b42" d="M27 42Q28 12 60 12T93 42Z"/>'+line('M44 36q0-14 8-18m8 18V17m16 19q0-14-8-18',3,'#ff9881')+'<rect x="23" y="35" width="74" height="14" rx="7" fill="#ff7055"/>',
+ '<g transform="rotate(6 60 40)"><path d="M37 42L33 9Q60 4 87 9L83 42Z"/><path fill="#bc78ef" d="M36 29q24 5 48 0v10H36Z"/><rect x="23" y="38" width="74" height="9" rx="5"/></g>',
+ '<path fill="#ffcf41" stroke="#b66b0b" stroke-width="2" d="M32 44l-6-28 20 13L60 8l14 21 20-13-6 28Z"/><path fill="#da3963" d="M60 23l6 8-6 8-6-8Z"/>'+line('M35 41h50',3,'#fff2a4')
+ ][h]
+ const desc=[c,e,h,f].map((n,i)=>buddyOptions[i][1][n]).filter(x=>x!=='None').join(', ')
+ return `<svg class="buddy" role="img" aria-label="Shopping bag, ${desc}" viewBox="0 0 120 120">
+ <g fill="#17263a" stroke="none" stroke-linecap="round" stroke-linejoin="round">
+ <ellipse cx="60" cy="111" rx="44" ry="5" opacity=".12"/>
+ ${line('M41 43V32a19 19 0 0 1 38 0v11',7)}
+ <path fill="${paints[c]}" d="M22 40Q23 34 30 34H90Q97 34 98 40L106 98Q107 110 94 110H26Q13 110 14 98Z"/>
+ <path opacity=".15" d="M92 35Q98 35 98 42L106 98Q107 110 94 110H26Q17 110 15 103H88Q99 103 97 94Z"/>
+ <g opacity=".45">${line('M27 56l2-14h18',4,'white')}</g>
+ <g fill="#fa4868" opacity=".48"><ellipse cx="32" cy="80" rx="7" ry="4"/><ellipse cx="88" cy="80" rx="7" ry="4"/></g>
+ ${eyes}<path d="${beard}"/>${mouth}${hat}</g></svg>`
+}
+function avatar(){
+ return state.avatar.startsWith('data:image/')?'<img class="portrait" alt="Profile" src="'+escapeText(state.avatar)+'">':buddy(partsOf(state.avatar))
+}
+function pickBuddy(group,index){
+ draftBag[group]=index
+ $('portrait').innerHTML=buddy(draftBag)
+ $('part'+group).querySelectorAll('button').forEach((b,i)=>b.setAttribute('aria-pressed',i===index))
+ $('buddyValue').value='bag'+draftBag.join('')
+}
+function editBuddy(){
+ draftBag=partsOf(state.avatar)
+ const options=buddyOptions.map(([label,items],group)=>`
+ <fieldset id="part${group}"><legend>${label}</legend><div>${items.map((text,i)=>`
+ <button type="button" title="${text}" aria-label="${text}" aria-pressed="${draftBag[group]===i}"
+ onclick="pickBuddy(${group},${i})" ${group===0?'style="--paint:'+paints[i]+'"':''}>${group?text:''}</button>`).join('')}</div></fieldset>`).join('')
+ popup('My profile',`<form onsubmit="event.preventDefault();state.name=$('nickname').value.trim()||state.name;state.avatar=$('buddyValue').value||state.avatar;save();modal.close()">
+ <div class="buddyStage"><div id="portrait">${avatar()}</div><div><strong>My shopping bag</strong><small>${escapeText(who)}</small>
+ <button type="button" onclick="buddyOptions.forEach(([,items],i)=>pickBuddy(i,Math.floor(Math.random()*items.length)))">Shuffle look</button></div></div>
+ <input type="hidden" id="buddyValue">${options}
+ <details><summary>Use a photo instead</summary><input type="file" accept="image/png,image/jpeg,image/webp" aria-label="Upload profile picture" onchange="uploadPic(this)"></details>
+ <b>Display name</b><input id="nickname" required maxlength="45" aria-label="Display name" value="${escapeText(state.name)}">
+ <button class="pill">Save profile</button></form>
+ <div class="buddyLinks"><button onclick="addressBook()">Saved addresses</button><button onclick="notifications()">Notifications</button><button onclick="switchUser('')">Sign out</button></div>`,'buddyEditor')
+}
 function note(text){state.notes.unshift(text);state.notes.length=Math.min(30,state.notes.length);state.read=false;save()}
 function notifications(){
  state.read=true;save()
@@ -320,7 +382,7 @@ function theme(on){document.documentElement.classList.toggle('night',on);$('them
 function profile(register=false){
  if(preview)return popup('Storefront preview','<p>Your cart and favourites stay in this browser. Sign-in, orders and checkout need the ShopEase server.</p><p>In GitHub Codespaces, open port 8175. On Windows, run Start-ShopEase.cmd.</p><button class="pill" onclick="modal.close()">Continue shopping</button>')
  if(who){
- popup('My profile','<div class="success"><div id="portrait">'+avatar()+'</div><b>'+escapeText(who)+'</b></div><p>Choose a profile picture</p><div class="row">'+['🌿','🐆','🐼','🌻','🦋'].map(x=>'<button class="round" onclick="state.avatar=this.textContent;save();profile()">'+x+'</button>').join('')+'</div><input type="file" accept="image/png,image/jpeg,image/webp" aria-label="Upload profile picture" onchange="uploadPic(this)"><form onsubmit="event.preventDefault();state.name=$(\'nickname\').value.trim()||state.name;save();modal.close()"><input id="nickname" required maxlength="45" aria-label="Name" value="'+escapeText(state.name)+'"><button class="pill">Save profile</button></form><button class="secondary" onclick="addressBook()">Saved addresses</button><button class="secondary" onclick="notifications()">Notifications</button><button class="secondary" onclick="switchUser(\'\')">Sign out</button>')
+ editBuddy()
  return
  }
  popup(register?'Create account':'Sign in',`<small>Sign in to sync your cart and track orders.</small><form onsubmit="auth(event,${register})">${register?'<p>Display name<input id="displayName" required maxlength="45"></p>':''}<p>Email<input id="email" type="email" autocomplete="username" required></p>Password<input id="password" type="password" minlength="8" required autocomplete="${register?'new':'current'}-password"><small id="authError" role="alert"></small><button class="pill">${register?'Register':'Sign in'}</button></form><button class="secondary" onclick="profile(${!register})">${register?'Already registered? Sign in':'Create account'}</button>`)
