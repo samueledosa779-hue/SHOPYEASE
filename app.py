@@ -1,0 +1,478 @@
+"""ShopEase storefront and admin API."""
+import base64
+import hashlib
+import json
+import os
+import re
+import secrets
+import sqlite3
+import sys
+import threading
+import time
+import uuid
+import webbrowser
+from collections import Counter
+from contextlib import contextmanager
+from datetime import datetime
+from pathlib import Path
+from urllib.parse import urlsplit
+from urllib.request import Request, HTTPRedirectHandler, build_opener
+
+from flask import Flask, Response, g, jsonify, request, send_from_directory
+from werkzeug.exceptions import HTTPException
+
+ROOT = Path(__file__).resolve().parent
+seed = json.loads((ROOT / "seed.json").read_text("utf8"))
+catalog = json.loads((ROOT / "catalog.json").read_text("utf8"))
+products = {p["i"]: p for p in seed["products"]}
+regions, fees = seed["regions"], catalog["fees"]
+port = int(os.getenv("PORT", "8175"))
+origin = os.getenv("PUBLIC_ORIGIN") or os.getenv("RENDER_EXTERNAL_URL")
+codespace = not origin and os.getenv("CODESPACES") == "true" and os.getenv("CODESPACE_NAME")
+if codespace:
+    domain = os.getenv("GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN", "app.github.dev")
+    origin = f"https://{codespace}-{port}.{domain}"
+origin = (origin or f"http://127.0.0.1:{port}").rstrip("/")
+secure = origin.startswith("https://")
+key = os.getenv("PAYSTACK_SECRET_KEY", "")
+gateway = "test" if key.startswith("sk_test_") else ""
+if secure and os.getenv("ENABLE_LIVE") == "YES" and key.startswith("sk_live_"):
+    gateway = "live"
+
+app = Flask(__name__, static_folder=None)
+app.config.update(MAX_CONTENT_LENGTH=1600000, DATA=Path(os.getenv("SHOP_DATA") or ROOT / "data"))
+setup = secrets.token_hex(32)
+attempts = Counter()
+lock = threading.Lock()
+minute = 0
+
+
+def now():
+    return time.time_ns() // 1_000_000
+
+
+def db():
+    if "db" not in g:
+        g.db = sqlite3.connect(app.config["DATA"] / "shop.db", isolation_level=None)
+        g.db.row_factory = sqlite3.Row
+        g.db.execute("PRAGMA foreign_keys=ON")
+    return g.db
+
+
+@app.teardown_appcontext
+def close_db(error):
+    if "db" in g:
+        g.pop("db").close()
+
+
+@contextmanager
+def transaction():
+    with db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        yield conn
+
+
+def initialize():
+    app.config["DATA"].mkdir(exist_ok=True, parents=True)
+    db().executescript("""PRAGMA journal_mode=WAL;
+CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,email TEXT UNIQUE,name TEXT,pass TEXT,role TEXT,profile TEXT DEFAULT '{}',created INTEGER);
+CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY,uid INTEGER REFERENCES users,expires INTEGER);
+CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY,name TEXT,description TEXT,department TEXT,price INTEGER,stock INTEGER,active INTEGER DEFAULT 1,image TEXT DEFAULT '',revision INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY,uid INTEGER REFERENCES users,created INTEGER,status TEXT,payment TEXT,amount INTEGER,details TEXT,requestId TEXT,UNIQUE(uid,requestId));
+CREATE TABLE IF NOT EXISTS reviews(id INTEGER PRIMARY KEY,uid INTEGER REFERENCES users,pid INTEGER REFERENCES products,stars INTEGER,body TEXT,created INTEGER,UNIQUE(uid,pid));""")
+    with transaction() as conn:
+        conn.executemany(
+            "INSERT OR IGNORE INTO products(id,name,description,department,price,stock) VALUES(?,?,?,?,?,?)",
+            [(i, p["name"], p["desc"], p["type"], p["price"], 8+i*7 % 17) for i,p in products.items()])
+
+
+def one(sql, *args):
+    return db().execute(sql, args).fetchone()
+
+
+def rows(sql, *args):
+    return [dict(r) for r in db().execute(sql, args)]
+
+
+class Invalid(Exception):
+    pass
+
+
+def check(ok, message="Invalid request", status=400):
+    if not ok:
+        raise Invalid(message, status)
+
+
+@app.errorhandler(Invalid)
+def invalid(exc):
+    return {"error": exc.args[0]}, exc.args[1]
+
+
+@app.errorhandler(HTTPException)
+def http_error(exc):
+    return {"error": exc.description}, exc.code
+
+
+@app.before_request
+def validate():
+    local = codespace and request.host in (f"localhost:{port}", f"127.0.0.1:{port}")
+    check(local or request.host == urlsplit(origin).netloc, "Unknown host", 403)
+    if request.path.startswith("/api/"):
+        site = request.headers.get("Sec-Fetch-Site")
+        same = request.headers.get("Origin") == origin or (codespace and site == "same-origin")
+        check(same and site in (None, "same-origin") and request.mimetype == "application/json",
+              "Origin rejected", 403)
+
+
+@app.after_request
+def headers(response):
+    response.headers.update({"X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff",
+                             "Referrer-Policy": "same-origin", "Cache-Control": "no-store"})
+    return response
+
+
+@app.get("/")
+@app.get("/<file>")
+def static_page(file="index.html"):
+    if file == "admin":
+        file = "admin.html"
+    check(file in ("index.html","admin.html","shop.js","admin.js","admin.css")
+          or re.fullmatch(r"[a-zA-Z]+\.png", file), "Not found", 404)
+    return send_from_directory(ROOT / "source", file)
+
+
+@app.get("/photo/<int:pid>")
+def photo(pid):
+    check(pid < 2**63)
+    row = one("SELECT image FROM products WHERE id=?", pid)
+    check(row and row[0], "Missing image", 404)
+    mime, data = row[0][5:].split(";base64,")
+    return Response(base64.b64decode(data), mimetype=mime)
+
+
+def text(value, limit):
+    check(isinstance(value,str) and value.strip() and len(value)<=limit, "Check the required fields.")
+    return value.strip()
+
+
+def integer(value, end=2**53-1, start=0):
+    return type(value) is int and start <= value <= end
+
+
+def image(value, limit):
+    if not isinstance(value,str) or len(value)>limit:
+        return False
+    if not value:
+        return True
+    if not re.fullmatch(r"data:image/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}", value):
+        return False
+    try:
+        base64.b64decode(value.split(",")[1], validate=True)
+        return True
+    except ValueError:
+        return False
+
+
+def admin_exists():
+    return bool(one("SELECT 1 FROM users WHERE role='admin'"))
+
+
+def digest(token):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def derive(password, salt):
+    # Preserve existing Node scrypt hashes, including the ASCII hex salt.
+    return hashlib.scrypt(password.encode(), salt=salt.encode(), n=32768, r=8,
+                          p=3, maxmem=67108864, dklen=64).hex()
+
+
+def authenticate(op, b, role, cookie, old):
+    global minute
+    sid = ""
+    if op != "logout":
+        email, password = text(b.get("email"),160).lower(), text(b.get("password"),160)
+        check(re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+",email) and len(password)>=8,
+              "Use a valid email and at least 8 password characters.")
+        with lock:
+            if minute != now()//60000:
+                attempts.clear()
+                minute = now()//60000
+            attempts[request.remote_addr] += 1
+            check(attempts[request.remote_addr]<=30, "Please wait a minute before trying again.",429)
+        if op == "register":
+            if role == "admin":
+                check(b.get("setup")==setup and not admin_exists(),"Invalid or expired setup code.",403)
+            salt = secrets.token_hex(32)
+            encoded = salt+":"+derive(password,salt)
+            with transaction() as conn:
+                check(role!="admin" or not admin_exists(),"Administrator already exists.",409)
+                result = conn.execute("INSERT OR IGNORE INTO users(email,name,pass,role,created) VALUES(?,?,?,?,?)",
+                                      (email,text(b.get("name"),45),encoded,role,now()))
+                check(result.rowcount,"Email already registered.",409)
+                uid = result.lastrowid
+        else:
+            row = one("SELECT * FROM users WHERE email=?", email)
+            salt, expected = (row["pass"] if row else "dummy:").split(":")
+            actual = derive(password,salt)
+            check(row and row["role"]==role and secrets.compare_digest(actual,expected),
+                  "Incorrect login details.",401)
+            uid = row["id"]
+        sid = secrets.token_hex(32)
+    with transaction() as conn:
+        conn.execute("DELETE FROM sessions WHERE hash=? OR expires<?",(old,now()))
+        if sid:
+            conn.execute("INSERT INTO sessions VALUES(?,?,?)",(digest(sid),uid,now()+43200000))
+    response = jsonify(ok=True)
+    response.set_cookie(cookie,sid,max_age=43200 if sid else 0,httponly=True,secure=secure,samesite="Lax")
+    return response
+
+
+def daily():
+    rotation = catalog["rotation"]
+    return rotation[(now()+3600000)//86400000 % len(rotation)]
+
+
+def orders(uid=None):
+    sql = "SELECT * FROM orders " + ("WHERE uid=? " if uid else "") + "ORDER BY created DESC"
+    result = []
+    for row in rows(sql,*([uid] if uid else [])):
+        row.pop("requestId")
+        row.update(json.loads(row.pop("details")))
+        row["date"] = datetime.fromtimestamp(row["created"]/1000).strftime("%d/%m/%Y")
+        result.append(row)
+    return result
+
+
+def dashboard(admin,user):
+    data = dict(gateway=gateway,deal=daily(),products=rows(
+        "SELECT id,name,description,department,price,stock,active,revision,length(image)>0 AS photo FROM products ORDER BY id"))
+    fields = "r.*" if admin else "r.pid,r.stars,r.body AS text"
+    data["reviews"] = rows(f"SELECT {fields},u.name FROM reviews r JOIN users u ON r.uid=u.id ORDER BY r.created DESC")
+    if admin:
+        data.update(orders=orders(),customers=rows("SELECT id,name,email,created FROM users WHERE role='customer' ORDER BY created DESC"))
+    else:
+        data["user"] = None if not user else dict(email=user["email"],name=user["name"],
+            profile=json.loads(user["profile"]),orders=orders(user["id"]))
+    return data
+
+
+def validate_bag(bag):
+    check(isinstance(bag,dict))
+    for k,n in bag.items():
+        check(re.fullmatch(r"[0-9]{1,8}(\.[0-9]\.[0-9])?",k) and integer(n,999,1))
+
+
+def profile(b,user):
+    check(b.get("email")==user["email"],"Your session changed. Reload the store.",409)
+    p = b.get("profile")
+    check(isinstance(p,dict))
+    avatar = p.get("avatar")
+    check(image(avatar,410000) or isinstance(avatar,str) and len(avatar)<10)
+    addresses = p.get("addresses")
+    check(isinstance(addresses,list) and len(addresses)<=10)
+    for a in addresses:
+        check(isinstance(a,dict) and isinstance(a.get("text"),str) and len(a["text"])<=180
+              and integer(a.get("region"),len(regions)-1))
+    validate_bag(p.get("bag"))
+    for k in ("likes","recent"):
+        check(isinstance(p.get(k),list) and all(integer(i) for i in p[k]))
+    saved = {k:p[k] for k in ("addresses","avatar","likes","recent","bag")}
+    db().execute("UPDATE users SET name=?,profile=? WHERE id=?",(text(b.get("name"),45),json.dumps(saved),user["id"]))
+
+
+def product(b):
+    name, desc = text(b.get("name"),60), text(b.get("description"),140)
+    check(not re.search(r"""[<>&"']""",name+desc) and b.get("department") in seed["departments"],
+          "Use plain text without markup or quotation marks.")
+    check(integer(b.get("price"),100000000,1) and integer(b.get("stock"),99999),"Check price and stock.")
+    check(image(b.get("image"),1400000),"Upload a PNG, JPG or WebP up to 1 MB.")
+    values = (name,desc,b["department"],b["price"],b["stock"])
+    if b.get("id") is None:
+        check(b["image"],"Select a product photo.")
+        db().execute("INSERT INTO products(name,description,department,price,stock,image) VALUES(?,?,?,?,?,?)",
+                     (*values,b["image"]))
+    else:
+        check(integer(b["id"]) and integer(b.get("revision")))
+        updated = db().execute("""UPDATE products SET name=?,description=?,department=?,price=?,stock=?,
+            active=?,image=coalesce(nullif(?,''),image),revision=revision+1 WHERE id=? AND revision=?""",
+            (*values,int(bool(b.get("active"))),b["image"],b["id"],b["revision"]))
+        check(updated.rowcount,"Inventory changed. Reload the dashboard before editing.",409)
+
+
+def reserve(uid,b,online):
+    rid = text(b.get("requestId"),80)
+    with transaction() as conn:
+        prior = one("SELECT * FROM orders WHERE uid=? AND requestId=?",uid,rid)
+        if prior:
+            check(prior["status"]!="Awaiting payment","Check My orders before retrying.",409)
+            return prior
+        bag,region,coupon = b.get("bag"),b.get("region"),b.get("coupon")
+        validate_bag(bag)
+        check(0<len(bag)<200 and integer(region,len(fees)-1) and coupon in ("","EASE10","SHIPFREE"))
+        lines,cost,deal = [],0,daily()
+        for k,n in bag.items():
+            i,s,c = (list(map(int,k.split(".")))+[0,0])[:3]
+            item = one("SELECT * FROM products WHERE id=? AND active=1",i)
+            check(item and item["stock"]>=n,"Availability changed. Review your cart.",409)
+            opts = products.get(i,dict(sizes=["Standard"],colors=["Original"]))
+            check(s<len(opts["sizes"]) and c<len(opts["colors"]))
+            variant = opts["sizes"][s]+" / "+opts["colors"][c]
+            price = (4*item["price"]+2)//5 if deal==i else item["price"]
+            cost += price*n
+            lines.append(dict(i=i,n=n,name=item["name"],variant=variant,price=price))
+            conn.execute("UPDATE products SET stock=stock-?,revision=revision+1 WHERE id=?",(n,i))
+        shipping = 0 if coupon=="SHIPFREE" else fees[region]
+        saving = (cost+5)//10 if coupon=="EASE10" else 0
+        amount = cost+shipping-saving
+        check(b.get("amount")==amount,"Price changed. Confirm the new total.",409)
+        oid = "SE-"+str(uuid.uuid4())
+        details = dict(customer=text(b.get("customer"),65),address=text(b.get("address"),180),
+                       region=region,state=regions[region],lines=lines,cost=cost,shipping=shipping,
+                       saving=saving,coupon=coupon,method="Paystack "+gateway if online else "Pay on delivery",
+                       list=", ".join(f"{x['name']} ({x['variant']}) x {x['n']}" for x in lines))
+        conn.execute("INSERT INTO orders VALUES(?,?,?,?,?,?,?,?)",
+                     (oid,uid,now(),"Awaiting payment" if online else "Placed","Pending" if online else "Due",
+                      amount,json.dumps(details),rid))
+        return one("SELECT * FROM orders WHERE id=?",oid)
+
+
+def restore(order,status):
+    db().execute("UPDATE orders SET status=? WHERE id=?",(status,order["id"]))
+    for line in json.loads(order["details"])["lines"]:
+        db().execute("UPDATE products SET stock=stock+?,revision=revision+1 WHERE id=?",(line["n"],line["i"]))
+
+
+def advance(b):
+    with transaction() as conn:
+        order = one("SELECT * FROM orders WHERE id=?",text(b.get("id"),80))
+        check(order and order["status"]==b.get("from"),"Order changed. Refresh the dashboard.",409)
+        status,payment,target = order["status"],order["payment"],b.get("to")
+        if target=="Cancelled" and status in ("Placed","Packed") and payment=="Due":
+            return restore(order,target)
+        steps = {"Placed":"Packed","Packed":"In transit","In transit":"Delivered"}
+        check(target and steps.get(status)==target,"Invalid status change.")
+        if target=="Delivered" and payment=="Due":
+            payment = "Collected"
+        conn.execute("UPDATE orders SET status=?,payment=? WHERE id=?",(target,payment,order["id"]))
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self,*args):
+        return None
+
+
+def paystack(endpoint,payload=None):
+    check(gateway,"Paystack is not configured.",503)
+    req = Request("https://api.paystack.co/transaction/"+endpoint,
+                  data=json.dumps(payload).encode() if payload else None,
+                  headers={"Authorization":"Bearer "+key,"Content-Type":"application/json"})
+    try:
+        with build_opener(NoRedirect()).open(req,timeout=15) as response:
+            result = json.load(response)
+    except (OSError,ValueError):
+        raise Invalid("Payment service unavailable. Check My orders.",503) from None
+    check(isinstance(result,dict) and result.get("status") and isinstance(result.get("data"),dict),
+          "Paystack did not accept this request.",502)
+    return result["data"]
+
+
+def fail_pending(oid):
+    with transaction():
+        order = one("SELECT * FROM orders WHERE id=? AND status='Awaiting payment'",oid)
+        if order:
+            restore(order,"Failed")
+
+
+def checkout(user,b):
+    online = bool(b.get("online"))
+    check(not online or gateway,"Gateway unavailable")
+    order = reserve(user["id"],b,online)
+    oid = order["id"]
+    if order["status"]!="Awaiting payment":
+        return {"id":oid}
+    try:
+        data = paystack("initialize",dict(reference=oid,email=user["email"],amount=order["amount"]*100,
+                                           currency="NGN",callback_url=origin+"/"))
+        url = data.get("authorization_url")
+        check(data.get("reference")==oid and isinstance(url,str) and url.startswith("https://checkout.paystack.com/"),
+              "Invalid payment response",502)
+        return {"url":url}
+    except Invalid as error:
+        if error.args[1]==502:
+            fail_pending(oid)
+        raise
+
+
+def verify(oid,user,admin):
+    order = one("SELECT * FROM orders WHERE id=?",oid)
+    check(order and (admin or order["uid"]==user["id"]),"Order not found",404)
+    if order["payment"] in ("Paid","Test paid"):
+        return {"id":oid}
+    check(order["status"]=="Awaiting payment","Payment cannot be applied.")
+    data = paystack("verify/"+oid)
+    if data.get("reference")==oid and data.get("status") in ("failed","abandoned"):
+        fail_pending(oid)
+        raise Invalid("Payment unsuccessful. Stock released.",409)
+    expected = dict(reference=oid,domain=gateway,currency="NGN",amount=100*order["amount"],status="success")
+    check(all(data.get(k)==v for k,v in expected.items()),"Payment not verified. Check again from My orders.",409)
+    db().execute("UPDATE orders SET payment=?,status='Placed' WHERE id=? AND status='Awaiting payment'",
+                 ("Test paid" if gateway=="test" else "Paid",oid))
+    return {"id":oid}
+
+
+@app.post("/api/<op>")
+@app.post("/api/admin/<op>")
+def api(op):
+    b = request.get_json()
+    check(isinstance(b,dict))
+    admin = request.path.startswith("/api/admin/")
+    cookie,role = ("shopAdmin","admin") if admin else ("shopUser","customer")
+    old = digest(request.cookies.get(cookie,""))
+    if op in ("register","login","logout"):
+        return authenticate(op,b,role,cookie,old)
+    user = one("""SELECT u.* FROM users u JOIN sessions s ON u.id=s.uid
+                  WHERE s.hash=? AND s.expires>? AND u.role=?""",old,now(),role)
+    if admin and op=="status":
+        return {"setup":not admin_exists(),"name":user["name"] if user else None}
+    if not admin and op=="store":
+        return dashboard(False,user)
+    check(user,"Sign in to continue.",401)
+    if op=="verify":
+        return verify(text(b.get("id"),80),user,admin)
+    if admin and op=="dashboard":
+        return dashboard(True,user)
+    if admin and op=="product":
+        product(b)
+    elif admin and op=="moderate":
+        check(integer(b.get("id")))
+        db().execute("DELETE FROM reviews WHERE id=?",(b["id"],))
+    elif admin and op=="advance":
+        advance(b)
+    elif not admin and op=="profile":
+        profile(b,user)
+    elif not admin and op=="review":
+        check(integer(b.get("pid")) and one("SELECT id FROM products WHERE id=?",b["pid"]) and integer(b.get("stars"),5,1))
+        db().execute("""INSERT INTO reviews(uid,pid,stars,body,created) VALUES(?,?,?,?,?)
+            ON CONFLICT(uid,pid) DO UPDATE SET stars=excluded.stars,body=excluded.body,created=excluded.created""",
+            (user["id"],b["pid"],b["stars"],text(b.get("text"),300),now()))
+    elif not admin and op=="order":
+        return checkout(user,b)
+    else:
+        raise Invalid("Not found",404)
+    return {"ok":True}
+
+
+if __name__ == "__main__":
+    from waitress import create_server
+    with app.app_context():
+        initialize()
+        first = not admin_exists()
+    server = create_server(app,host=os.getenv("BIND","127.0.0.1"),port=port)
+    print(f"ShopEase store  {origin}\nAdmin dashboard  {origin}/admin",flush=True)
+    if first:
+        print(f"First admin setup link (private, one use)\n{origin}/admin#{setup}",flush=True)
+    if "--open" in sys.argv:
+        webbrowser.open(origin+"/")
+    server.run()
+

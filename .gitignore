@@ -3,3 +3,7 @@ data/
 node_modules/
 *.db*
 *.log
+
+.venv/
+__pycache__/
+*.pyc

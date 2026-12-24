@@ -1,10 +1,15 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path')
-process.env.SHOP_DATA=fs.mkdtempSync(path.join(os.tmpdir(),'ease-'))
+delete process.env.RENDER_EXTERNAL_URL
 process.env.PORT='18176';delete process.env.PUBLIC_ORIGIN;delete process.env.CODESPACES
 process.env.PAYSTACK_SECRET_KEY='sk_test_fake'
-const {server,db,origin,setup}=require('./app.cjs')
+const origin='http://127.0.0.1:18176'
+const server=require('node:child_process').spawn(process.env.PYTHON || (process.platform==='win32'?'python':'python3'),['fixture.py'],{stdio:['ignore','pipe','inherit']})
 async function main(){
- await new Promise((res,rej)=>server.once('error',rej).listen(18176,'127.0.0.1',res))
+ const setup=await new Promise((resolve,reject)=>{
+   server.once('error',reject)
+   server.once('exit',()=>reject(Error('Test server stopped')))
+   server.stdout.once('data',data=>resolve(String(data).trim()))
+ })
  const sessions={}
  async function send(user,op,body={},expected=200){
  const res=await fetch(origin+'/api/'+op,{method:'POST',headers:{'Content-Type':'application/json',origin,cookie:sessions[user]||''},body:JSON.stringify(body)})
@@ -48,15 +53,14 @@ async function main(){
  await send('c','order',last);await send('c','order',{...last,requestId:'soldout'},409)
  await send('a','admin/moderate',{id:panel.reviews[0].id});assert.equal((await send('c','store')).reviews.length,0)
  await send('d','register',{...creds,email:'d@example.com'});assert.equal((await send('d','store')).user.orders.length,0)
- let ref,wrong=true;const real=fetch
- global.fetch=async(url,options)=>{if(!url.startsWith('https://api.paystack.co/'))return real(url,options)
- if(options.body)ref=JSON.parse(options.body).reference
- return {ok:true,json:async()=>({status:true,data:{domain:'test',reference:ref,status:'success',currency:'NGN',amount:wrong?1:3570000,authorization_url:'https://checkout.paystack.com/test'}})}}
- await send('c','order',{...order,requestId:'pay',online:true});await send('c','verify',{id:ref},409);wrong=false
+ await send('c','order',{...order,requestId:'pay',online:true})
+ const ref=(await send('c','store')).user.orders.find(x=>x.status==='Awaiting payment').id
+ await send('d','verify',{id:ref},404)
+ await send('c','verify',{id:ref},409)
  await send('c','verify',{id:ref});await send('c','verify',{id:ref})
  assert.equal((await send('c','store')).user.orders.find(x=>x.id===ref).payment,'Test paid')
  await send('c','logout');await send('c','order',order,401);await send('c','login',creds)
  assert.equal((await send('c','store')).user.orders.length,4)
  console.log('Passed HTTP and SQLite checks, including customer and admin workflows and simulated Paystack verification.')
 }
-main().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>{server.close();db.close()})
+main().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>{server.kill()})

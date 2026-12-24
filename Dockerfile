@@ -1,10 +1,11 @@
-FROM node:24-bookworm-slim
+FROM python:3.12-slim
 WORKDIR /app
-COPY --chown=node:node app.cjs seed.json catalog.json ./
-COPY --chown=node:node source ./source
-RUN mkdir /app/data && chown node:node /app/data
-USER node
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt && useradd -m shop && mkdir /app/data && chown shop /app/data
+COPY app.py seed.json catalog.json ./
+COPY source ./source
+USER shop
 ENV BIND=0.0.0.0 PORT=8175
 EXPOSE 8175
 VOLUME /app/data
-CMD ["node","app.cjs"]
+CMD ["python","app.py"]
