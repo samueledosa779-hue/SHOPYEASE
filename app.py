@@ -79,12 +79,17 @@ CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,email TEXT UNIQUE,name T
 CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY,uid INTEGER REFERENCES users,expires INTEGER);
 CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY,name TEXT,description TEXT,department TEXT,price INTEGER,stock INTEGER,active INTEGER DEFAULT 1,image TEXT DEFAULT '',revision INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY,uid INTEGER REFERENCES users,created INTEGER,status TEXT,payment TEXT,amount INTEGER,details TEXT,requestId TEXT,UNIQUE(uid,requestId));
+CREATE TABLE IF NOT EXISTS vendors(
+    uid INTEGER PRIMARY KEY REFERENCES users, description TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'Pending' CHECK(status IN ('Pending','Approved','Suspended')));
 CREATE TABLE IF NOT EXISTS reports(
     id INTEGER PRIMARY KEY, uid INTEGER NOT NULL REFERENCES users,
     pid INTEGER NOT NULL REFERENCES products, item TEXT NOT NULL, oid TEXT REFERENCES orders,
     reason TEXT NOT NULL, body TEXT NOT NULL, created INTEGER NOT NULL,
     status TEXT NOT NULL DEFAULT 'Open');
 CREATE TABLE IF NOT EXISTS reviews(id INTEGER PRIMARY KEY,uid INTEGER REFERENCES users,pid INTEGER REFERENCES products,stars INTEGER,body TEXT,created INTEGER,UNIQUE(uid,pid));""")
+    if "vendor" not in {r["name"] for r in rows("PRAGMA table_info(products)")}:
+        db().execute("ALTER TABLE products ADD COLUMN vendor INTEGER REFERENCES vendors(uid)")
     with transaction() as conn:
         conn.executemany(
             "INSERT OR IGNORE INTO products(id,name,description,department,price,stock) VALUES(?,?,?,?,?,?)",
@@ -139,7 +144,7 @@ def headers(response):
 @app.get("/")
 @app.get("/<file>")
 def static_page(file="index.html"):
-    if file == "admin":
+    if file in ("admin","vendor"):
         file = "admin.html"
     check(file in ("index.html","admin.html","shop.js","admin.js","admin.css")
           or re.fullmatch(r"[a-zA-Z]+\.png", file), "Not found", 404)
@@ -216,6 +221,9 @@ def authenticate(op, b, role, cookie, old):
                                       (email,text(b.get("name"),45),encoded,role,now()))
                 check(result.rowcount,"Email already registered.",409)
                 uid = result.lastrowid
+                if role == "vendor":
+                    conn.execute("INSERT INTO vendors(uid,description) VALUES(?,?)",
+                                 (uid,text(b.get("description"),240)))
         else:
             row = one("SELECT * FROM users WHERE email=?", email)
             salt, expected = (row["pass"] if row else "dummy:").split(":")
@@ -249,12 +257,23 @@ def orders(uid=None):
     return result
 
 
+# Retain product IDs for saved carts and historical orders, even for hidden stores.
+VISIBLE = "active=1 AND (vendor IS NULL OR vendor IN (SELECT uid FROM vendors WHERE status='Approved'))"
+
+
 def dashboard(admin,user):
     data = dict(gateway=gateway,deal=daily(),products=rows(
-        "SELECT id,name,description,department,price,stock,active,revision,length(image)>0 AS photo FROM products ORDER BY id"))
+        f"""SELECT id,name,description,department,price,stock,
+        {"active" if admin else VISIBLE} AS active,revision,length(image)>0 AS photo,
+        (SELECT name FROM users WHERE id=products.vendor) AS seller,
+        (SELECT description FROM vendors WHERE uid=products.vendor) AS bio
+        FROM products ORDER BY id"""))
     fields = "r.*" if admin else "r.pid,r.stars,r.body AS text"
     data["reviews"] = rows(f"SELECT {fields},u.name FROM reviews r JOIN users u ON r.uid=u.id ORDER BY r.created DESC")
     if admin:
+        data["vendors"] = rows("""SELECT v.*,u.name,u.email,u.created,
+            (SELECT count(*) FROM products WHERE vendor=v.uid) AS listings
+            FROM vendors v JOIN users u ON u.id=v.uid ORDER BY v.status='Pending' DESC,u.created DESC""")
         data["reports"] = rows("""SELECT r.*,u.name,u.email FROM reports r JOIN users u
                                 ON r.uid=u.id ORDER BY r.status='Resolved',r.id DESC""")
         data.update(orders=orders(),customers=rows("SELECT id,name,email,created FROM users WHERE role='customer' ORDER BY created DESC"))
@@ -288,7 +307,7 @@ def profile(b,user):
     db().execute("UPDATE users SET name=?,profile=? WHERE id=?",(text(b.get("name"),45),json.dumps(saved),user["id"]))
 
 
-def product(b):
+def product(b, vendor=None):
     name, desc = text(b.get("name"),60), text(b.get("description"),140)
     check(not re.search(r"""[<>&"']""",name+desc) and b.get("department") in seed["departments"],
           "Use plain text without markup or quotation marks.")
@@ -297,13 +316,13 @@ def product(b):
     values = (name,desc,b["department"],b["price"],b["stock"])
     if b.get("id") is None:
         check(b["image"],"Select a product photo.")
-        db().execute("INSERT INTO products(name,description,department,price,stock,image) VALUES(?,?,?,?,?,?)",
-                     (*values,b["image"]))
+        db().execute("INSERT INTO products(name,description,department,price,stock,image,vendor,active) VALUES(?,?,?,?,?,?,?,?)",
+                     (*values,b["image"],vendor,int(bool(b.get("active",True)))))
     else:
         check(integer(b["id"]) and integer(b.get("revision")))
         updated = db().execute("""UPDATE products SET name=?,description=?,department=?,price=?,stock=?,
-            active=?,image=coalesce(nullif(?,''),image),revision=revision+1 WHERE id=? AND revision=?""",
-            (*values,int(bool(b.get("active"))),b["image"],b["id"],b["revision"]))
+            active=?,image=coalesce(nullif(?,''),image),revision=revision+1 WHERE id=? AND revision=? AND (? IS NULL OR vendor=?)""",
+            (*values,int(bool(b.get("active"))),b["image"],b["id"],b["revision"],vendor,vendor))
         check(updated.rowcount,"Inventory changed. Reload the dashboard before editing.",409)
 
 
@@ -320,7 +339,7 @@ def reserve(uid,b,online):
         lines,cost,deal = [],0,daily()
         for k,n in bag.items():
             i,s,c = (list(map(int,k.split(".")))+[0,0])[:3]
-            item = one("SELECT * FROM products WHERE id=? AND active=1",i)
+            item = one("SELECT * FROM products WHERE id=? AND "+VISIBLE,i)
             check(item and item["stock"]>=n,"Availability changed. Review your cart.",409)
             opts = products.get(i,dict(sizes=["Standard"],colors=["Original"]))
             check(s<len(opts["sizes"]) and c<len(opts["colors"]))
@@ -443,7 +462,7 @@ def submit_report(b, uid):
             check(integer(index,len(lines)-1) and lines[index]["i"] == pid)
             item = lines[index]["name"] + " / " + lines[index].get("variant","")
         else:
-            product_row = one("SELECT name FROM products WHERE id=? AND active=1",pid)
+            product_row = one("SELECT name FROM products WHERE id=? AND "+VISIBLE,pid)
             check(product_row, "Item unavailable.",404)
             item = product_row["name"]
         duplicate = one("""SELECT id FROM reports WHERE uid=? AND pid=? AND oid IS ?
@@ -454,6 +473,51 @@ def submit_report(b, uid):
         row = conn.execute("""INSERT INTO reports(uid,pid,item,oid,reason,body,created)
                             VALUES(?,?,?,?,?,?,?)""",(uid,pid,item,oid,reason,body,now()))
         return {"id":row.lastrowid}
+
+
+def vendor_dashboard(user):
+    uid = user["id"]
+    vendor = dict(one("SELECT status,description FROM vendors WHERE uid=?",uid))
+    vendor["name"] = user["name"]
+    if vendor["status"] != "Approved":
+        return {"vendor":vendor}
+    items = rows("""SELECT id,name,description,department,price,stock,active,revision
+                    FROM products WHERE vendor=? ORDER BY id DESC""",uid)
+    owned = {p["id"] for p in items}
+    sales = []
+    if owned:
+        for order in db().execute("SELECT id,created,status,payment,details FROM orders ORDER BY created DESC"):
+            for line in json.loads(order["details"]).get("lines",[]):
+                if line["i"] in owned:
+                    sales.append(dict(id=order["id"],created=order["created"],status=order["status"],
+                                      payment=order["payment"],item=line["name"],variant=line.get("variant",""),
+                                      quantity=line["n"],gross=line["price"]*line["n"]))
+    # Never expose customer contact details or private report text to sellers.
+    issues = rows("""SELECT r.item,r.reason,r.status,r.created FROM reports r
+                     JOIN products p ON p.id=r.pid WHERE p.vendor=? ORDER BY r.id DESC""",uid)
+    return dict(vendor=vendor,products=items,sales=sales,issues=issues)
+
+
+@app.post("/api/vendor/<op>")
+def vendor_api(op):
+    b = request.get_json()
+    check(isinstance(b,dict))
+    old = digest(request.cookies.get("shopVendor",""))
+    if op in ("register","login","logout"):
+        return authenticate(op,b,"vendor","shopVendor",old)
+    user = one("""SELECT u.* FROM users u JOIN sessions s ON s.uid=u.id
+                  WHERE s.hash=? AND s.expires>? AND u.role='vendor'""",old,now())
+    if op=="status":
+        return {"name":user["name"] if user else None}
+    check(user,"Sign in to continue.",401)
+    if op=="dashboard":
+        return vendor_dashboard(user)
+    check(op=="product","Not found",404)
+    with transaction():
+        check(one("SELECT uid FROM vendors WHERE uid=? AND status='Approved'",user["id"]),
+              "Your store needs approval before you can sell.",403)
+        product(b,user["id"])
+    return {"ok":True}
 
 
 @app.post("/api/<op>")
@@ -479,6 +543,11 @@ def api(op):
         return dashboard(True,user)
     if admin and op=="product":
         product(b)
+    elif admin and op=="vendor-status":
+        check(integer(b.get("uid")) and b.get("status") in ("Approved","Suspended"))
+        updated = db().execute("UPDATE vendors SET status=? WHERE uid=? AND status=?",
+                               (b["status"],b["uid"],text(b.get("previous"),20)))
+        check(updated.rowcount,"Store changed. Refresh the dashboard.",409)
     elif not admin and op=="report":
         return submit_report(b,user["id"])
     elif admin and op=="report-status":
