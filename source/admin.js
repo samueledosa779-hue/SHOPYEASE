@@ -1,5 +1,5 @@
 const $=id=>document.getElementById(id),esc=x=>String(x??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),money=x=>'₦'+x.toLocaleString('en-NG')
-const tabs=['Overview','Orders','Products','Customers','Reviews'],departments=['Fashion','Home','Beauty','Sports','Electronics']
+const tabs=['Overview','Orders','Products','Customers','Reviews','Reports'],departments=['Fashion','Home','Beauty','Sports','Electronics']
 let data,page=0,code=location.hash.slice(1),search='',filter='',timer
 if(code)history.replaceState(null,'','/admin')
 async function api(op,body={}){
@@ -35,7 +35,7 @@ function draw(){
  <div class="split"><section><h2>Order value</h2><small>Last 7 days · Includes test and unpaid orders</small><div class="chart">${days.map(d=>'<div title="'+money(d.value)+'"><small>'+Intl.NumberFormat('en',{notation:'compact'}).format(d.value)+'</small><i style="height:'+Math.max(3,124*d.value/peak)+'px"></i><small>'+d.name+'</small></div>').join('')}</div></section><section><div class="row"><h2>Restock soon</h2><button onclick="go(2,'Low stock')">View all</button></div>${low.length?low.slice(0,4).map(p=>'<div class="row mini"><button onclick="product('+p.id+')">'+esc(p.name)+'</button>'+badge(p.stock+' left',true)+'</div>').join(''):'<p>All active products have more than 5 units.</p>'}<small>Today’s deal · ${esc(products[data.deal].name)}</small></section></div>
  <section><div class="row"><h2>Latest orders</h2><button onclick="go(1)">View all</button></div>${orderTable(orders.slice(0,6))}</section>`
  }else{
- const choices=page===1?['Placed','Packed','In transit','Delivered','Awaiting payment','Cancelled','Failed']:page===2?['Low stock','Archived',...departments]:[]
+ const choices=page===1?['Placed','Packed','In transit','Delivered','Awaiting payment','Cancelled','Failed']:page===2?['Low stock','Archived',...departments]:page===5?['Open','In review','Resolved']:[]
  $('screen').innerHTML='<div class="row"><h1>'+tabs[page]+'</h1>'+(page===2?'<button class="primary" onclick="product()">+ Add product</button>':'')+'</div><section><div class="row"><input id="find" type="search" placeholder="Search '+tabs[page].toLowerCase()+'" oninput="search=this.value;list()">'+(choices.length?'<select aria-label="Filter" onchange="filter=this.value;list()"><option value="">All</option>'+choices.map(c=>'<option '+(filter===c?'selected':'')+'>'+c+'</option>').join('')+'</select>':'')+'</div><div id="list"></div></section>'
  $('find').value=search;list()
  }
@@ -46,7 +46,20 @@ function list(){
  if(page===1)$('list').innerHTML=orderTable(orders.filter(o=>match(o)&&(!filter||o.status===filter)))
  if(page===2)$('list').innerHTML=table(['Product','Department','Price','Stock','Visibility',''],products.filter(p=>match(p)&&(!filter||p.department===filter||filter==='Low stock'&&p.stock<=5&&p.active||filter==='Archived'&&!p.active)).map(p=>['<b>'+esc(p.name)+'</b><small>'+esc(p.description)+'</small>',p.department,money(p.price),badge(p.stock,p.stock<=5),p.active?'Listed':'Archived','<button onclick="product('+p.id+')">Edit</button>']))
  if(page===3)$('list').innerHTML=table(['Name','Email','Joined','Orders','Order value'],customers.filter(match).map(c=>{const a=orders.filter(o=>o.uid===c.id&&valid(o));return [esc(c.name),esc(c.email),new Date(c.created).toLocaleDateString('en-GB'),a.length,money(a.reduce((n,o)=>n+o.amount,0))]}))
+ if(page===5)$('list').innerHTML=table(['Report','Item','Customer','Reason','Status',''],data.reports.filter(r=>match(r)&&(!filter||r.status===filter)).map(r=>[
+  '#'+r.id+'<small>'+new Date(r.created).toLocaleDateString('en-GB')+'</small>',esc(r.item),esc(r.name),esc(r.reason),esc(r.status),
+  '<button onclick="inspectReport('+r.id+')">View report</button>']))
  if(page===4)$('list').innerHTML=table(['Customer','Product','Rating','Review',''],reviews.filter(match).map(r=>[esc(r.name),esc(products[r.pid].name),r.stars+'/5',esc(r.body),'<button onclick="removeReview('+r.id+')">Remove</button>']))
+}
+function inspectReport(id){
+ const r=data.reports.find(x=>x.id===id)
+ dialog('Report #'+id,`<h3>${esc(r.item)}</h3>
+ <p>${esc(r.oid||'Product listing')}</p><p>${esc(r.name)} · ${esc(r.email)}</p>
+ <strong>${esc(r.reason)}</strong><p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(r.body)}</p>
+ <label for="reportStatus">Status</label>
+ <select id="reportStatus">${['Open','In review','Resolved'].map(x=>'<option '+(x===r.status?'selected':'')+'>'+x+'</option>').join('')}</select>
+ <button class="primary" id="saveReport">Save status</button>`)
+ $('saveReport').onclick=()=>change('report-status',{id,status:$('reportStatus').value})
 }
 function dialog(title,body){
  $('edit').innerHTML='<div class="row"><h2>'+title+'</h2><button aria-label="Close" onclick="document.getElementById(\'edit\').close()">✕</button></div>'+body+'<p id="problem"></p>'

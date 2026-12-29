@@ -293,7 +293,8 @@ function details(i){
  <section><div class="eyebrow">${p.type}</div><h3>${p.desc}</h3><div class="price">${money(p.price)} ${discounts[i]?'<small>'+discounts[i]+'% off</small>':''}</div><p>${specs[i]} · ${stock(i)} left</p>
  <div class="row"><div>Size<select id="sizeOpt">${options(sizes(i))}</select></div><div>Colour<select id="colourOpt" onchange="document.getElementById('gallery').classList.toggle('grey',!!this.selectedIndex)">${options(colours(i))}</select></div></div>
  <button class="pill" onclick="add(${i},this,$('sizeOpt').selectedIndex,$('colourOpt').selectedIndex,true)">Add to cart</button>
- <button class="secondary" onclick="toggleCompare(${i})">Compare products</button></section></div>
+ <button class="secondary" onclick="toggleCompare(${i})">Compare products</button>
+ <button class="secondary" onclick="reportItem(${i})">Report item</button></section></div>
  <h3>Customer reviews</h3><div id="feedback">${reviews(i)}</div><form class="review" onsubmit="writeReview(event,${i})"><select aria-label="Star rating" id="stars">${[5,4,3,2,1].map(n=>'<option value="'+n+'">'+n+' stars</option>').join('')}</select><input required maxlength="300" id="comment" aria-label="Review" placeholder="What did you think?"><button class="secondary">Post review</button></form>
  <h3>You may also like</h3>${suggest(related)}`,'wide')
 }
@@ -564,10 +565,44 @@ async function verifyPayment(id){
  catch(err){popup('Payment status',escapeText(err.message)+'<button class="pill" onclick="orders()">My orders</button>')}
 }
 function paymentReturn(){if(preview)return;const ref=new URLSearchParams(location.search).get('reference');if(ref)verifyPayment(ref)}
+function reportItem(pid,k=-1,line=-1){
+ if(preview)return popup('Report item','<p>Open the ShopEase server and sign in to send a private report.</p>')
+ if(!who)return profile()
+ const order=state.orders[k], item=order?.lines[line]
+ popup('Report item',`
+ <p><strong>${escapeText(item?item.name:products[pid].name)}</strong>
+ ${item?'<br>'+escapeText(item.variant)+'<br><small>'+escapeText(order.id)+'</small>':''}</p>
+ <form id="reportForm" style="display:grid;gap:14px">
+ <label for="issue">What went wrong?</label>
+ <select id="issue" required style="width:100%;padding:12px;border-radius:12px">
+ <option value="">Choose a reason</option>
+ ${['Faulty or damaged','Wrong item','Missing parts','Not as described','Suspicious listing','Other'].map(x=>'<option>'+x+'</option>').join('')}
+ </select>
+ <label for="issueBody">Details</label>
+ <textarea id="issueBody" required rows="5" maxlength="1000" placeholder="Describe the problem, for example where the item is damaged." style="font:inherit;padding:12px;border-radius:12px;resize:vertical;width:100%;box-sizing:border-box"></textarea>
+ <small>Only ShopEase staff will see this report. Leave out payment details and passwords.</small>
+ <div role="alert" id="issueError"></div>
+ <button class="pill" type="submit">Send report</button>
+ <button class="secondary" type="button" onclick="${item?'orders()':'details('+pid+')'}">Cancel</button></form>`)
+ const form=$('reportForm'), error=$('issueError')
+ form.onsubmit=async e=>{
+  e.preventDefault()
+  const body=$('issueBody').value.trim(), button=form.querySelector('button')
+  if(!body){error.textContent='Please describe the problem.';return}
+  button.disabled=true
+  try{
+   const result=await api('report',{pid,oid:order?.id,line,reason:$('issue').value,body})
+   if(modal.open&&form.isConnected)popup('Report received','<p>ShopEase received report #'+result.id+' for '+escapeText(item?item.name:products[pid].name)+'.</p><button class="pill" onclick="modal.close()">Done</button>')
+  }catch(err){error.textContent=err.message;button.disabled=false}
+ }
+}
+function reportButtons(order,k){
+ return (order.lines||[]).map((item,j)=>`<button class="secondary" onclick="reportItem(${Number(item.i)},${k},${j})">Report item · ${escapeText(item.name)} (${escapeText(item.variant)})</button>`).join('')
+}
 function orders(){
  if(!who)return profile()
  const stages=['Placed','Packed','In transit','Delivered']
- popup('My orders',state.orders.map((o,k)=>'<section class="panelBox"><b>'+escapeText(o.id)+' · '+money(o.amount)+'</b><p>'+escapeText(o.list)+'</p><small>'+o.date+' · '+escapeText(o.state)+' · '+escapeText(o.payment)+'</small>'+(stages.includes(o.status)?'<progress max="4" value="'+(1+stages.indexOf(o.status))+'"></progress>':'')+'<b>'+escapeText(o.status)+'</b>'+(o.status==='Awaiting payment'?'<button class="secondary" onclick="verifyPayment(state.orders['+k+'].id)">Check payment</button>':'')+'</section>').join('')||'No orders yet.','tracking')
+ popup('My orders',state.orders.map((o,k)=>'<section class="panelBox"><b>'+escapeText(o.id)+' · '+money(o.amount)+'</b><p>'+escapeText(o.list)+'</p><small>'+o.date+' · '+escapeText(o.state)+' · '+escapeText(o.payment)+'</small>'+(stages.includes(o.status)?'<progress max="4" value="'+(1+stages.indexOf(o.status))+'"></progress>':'')+'<b>'+escapeText(o.status)+'</b>'+(o.status==='Awaiting payment'?'<button class="secondary" onclick="verifyPayment(state.orders['+k+'].id)">Check payment</button>':'')+reportButtons(o,k)+'</section>').join('')||'No orders yet.','tracking')
 }
 
 loadShop()
