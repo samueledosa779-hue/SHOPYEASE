@@ -79,6 +79,11 @@ CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,email TEXT UNIQUE,name T
 CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY,uid INTEGER REFERENCES users,expires INTEGER);
 CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY,name TEXT,description TEXT,department TEXT,price INTEGER,stock INTEGER,active INTEGER DEFAULT 1,image TEXT DEFAULT '',revision INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY,uid INTEGER REFERENCES users,created INTEGER,status TEXT,payment TEXT,amount INTEGER,details TEXT,requestId TEXT,UNIQUE(uid,requestId));
+CREATE TABLE IF NOT EXISTS reports(
+    id INTEGER PRIMARY KEY, uid INTEGER NOT NULL REFERENCES users,
+    pid INTEGER NOT NULL REFERENCES products, item TEXT NOT NULL, oid TEXT REFERENCES orders,
+    reason TEXT NOT NULL, body TEXT NOT NULL, created INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'Open');
 CREATE TABLE IF NOT EXISTS reviews(id INTEGER PRIMARY KEY,uid INTEGER REFERENCES users,pid INTEGER REFERENCES products,stars INTEGER,body TEXT,created INTEGER,UNIQUE(uid,pid));""")
     with transaction() as conn:
         conn.executemany(
@@ -250,6 +255,8 @@ def dashboard(admin,user):
     fields = "r.*" if admin else "r.pid,r.stars,r.body AS text"
     data["reviews"] = rows(f"SELECT {fields},u.name FROM reviews r JOIN users u ON r.uid=u.id ORDER BY r.created DESC")
     if admin:
+        data["reports"] = rows("""SELECT r.*,u.name,u.email FROM reports r JOIN users u
+                                ON r.uid=u.id ORDER BY r.status='Resolved',r.id DESC""")
         data.update(orders=orders(),customers=rows("SELECT id,name,email,created FROM users WHERE role='customer' ORDER BY created DESC"))
     else:
         data["user"] = None if not user else dict(email=user["email"],name=user["name"],
@@ -421,6 +428,34 @@ def verify(oid,user,admin):
     return {"id":oid}
 
 
+def submit_report(b, uid):
+    pid, oid = b.get("pid"), b.get("oid")
+    reason, body = text(b.get("reason"),50), text(b.get("body"),1000)
+    check(reason in ("Faulty or damaged", "Wrong item", "Missing parts",
+                     "Not as described", "Suspicious listing", "Other"))
+    check(integer(pid))
+    with transaction() as conn:
+        if oid is not None:
+            order = one("SELECT details FROM orders WHERE id=? AND uid=?",text(oid,80),uid)
+            check(order, "Order unavailable.",404)
+            lines = json.loads(order["details"])["lines"]
+            index = b.get("line")
+            check(integer(index,len(lines)-1) and lines[index]["i"] == pid)
+            item = lines[index]["name"] + " / " + lines[index].get("variant","")
+        else:
+            product_row = one("SELECT name FROM products WHERE id=? AND active=1",pid)
+            check(product_row, "Item unavailable.",404)
+            item = product_row["name"]
+        duplicate = one("""SELECT id FROM reports WHERE uid=? AND pid=? AND oid IS ?
+                        AND item=? AND reason=? AND body=? AND status!='Resolved'""",
+                        uid,pid,oid,item,reason,body)
+        if duplicate:
+            return {"id": duplicate["id"]}
+        row = conn.execute("""INSERT INTO reports(uid,pid,item,oid,reason,body,created)
+                            VALUES(?,?,?,?,?,?,?)""",(uid,pid,item,oid,reason,body,now()))
+        return {"id":row.lastrowid}
+
+
 @app.post("/api/<op>")
 @app.post("/api/admin/<op>")
 def api(op):
@@ -444,6 +479,12 @@ def api(op):
         return dashboard(True,user)
     if admin and op=="product":
         product(b)
+    elif not admin and op=="report":
+        return submit_report(b,user["id"])
+    elif admin and op=="report-status":
+        check(integer(b.get("id")) and b.get("status") in ("Open","In review","Resolved"))
+        result = db().execute("UPDATE reports SET status=? WHERE id=?",(b["status"],b["id"]))
+        check(result.rowcount,"Report unavailable.",404)
     elif admin and op=="moderate":
         check(integer(b.get("id")))
         db().execute("DELETE FROM reviews WHERE id=?",(b["id"],))
