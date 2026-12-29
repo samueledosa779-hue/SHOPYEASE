@@ -290,7 +290,7 @@ function details(i){
  let p=products[i];if(!p.active)return;state.recent=[i,...state.recent.filter(x=>x!==i)].slice(0,6);save();personal()
  const related=featured.filter(x=>x.type===p.type&&x.i!==i).slice(0,4).map(x=>x.i)
  popup(p.name,`<div class="productView"><section><button id="gallery" aria-label="Switch product photo" onclick="swapPhoto(${i})">${art(i)}</button><div class="row thumbs"><button aria-label="Main photo" onclick="swapPhoto(${i},0)">${art(i)}</button><button aria-label="Alternate photo" onclick="swapPhoto(${i},1)">${alternate(i)}</button></div></section>
- <section><div class="eyebrow">${p.type}</div><h3>${p.desc}</h3><div class="price">${money(p.price)} ${discounts[i]?'<small>'+discounts[i]+'% off</small>':''}</div><p>${specs[i]} · ${stock(i)} left</p>
+ <section><div class="eyebrow">${p.type}</div><h3>${p.desc}</h3><p>Sold by <b>${escapeText(p.seller||'ShopEase')}</b>${p.bio?'<br><small>'+escapeText(p.bio)+'</small>':''}</p><div class="price">${money(p.price)} ${discounts[i]?'<small>'+discounts[i]+'% off</small>':''}</div><p>${specs[i]} · ${stock(i)} left</p>
  <div class="row"><div>Size<select id="sizeOpt">${options(sizes(i))}</select></div><div>Colour<select id="colourOpt" onchange="document.getElementById('gallery').classList.toggle('grey',!!this.selectedIndex)">${options(colours(i))}</select></div></div>
  <button class="pill" onclick="add(${i},this,$('sizeOpt').selectedIndex,$('colourOpt').selectedIndex,true)">Add to cart</button>
  <button class="secondary" onclick="toggleCompare(${i})">Compare products</button>
@@ -476,7 +476,7 @@ function applyStore(v,initial=false){
   if(!products[i]){
    products[i]={i,latest:true};featured.unshift(products[i]);specs[i]=row.description;tones[i]='Original'
   }
-  Object.assign(products[i],{name:row.name,desc:row.description,type:row.department,price:row.price,stock:row.stock,active:row.active,photo:row.photo,revision:row.revision})
+  Object.assign(products[i],{seller:row.seller,bio:row.bio,name:row.name,desc:row.description,type:row.department,price:row.price,stock:row.stock,active:row.active,photo:row.photo,revision:row.revision})
   basePrices[i]=row.price
   if(i===dealId)products[i].price=Math.round(row.price*.8)
  }

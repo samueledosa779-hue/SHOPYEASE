@@ -1,9 +1,10 @@
+const selling=location.pathname==='/vendor'
 const $=id=>document.getElementById(id),esc=x=>String(x??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),money=x=>'₦'+x.toLocaleString('en-NG')
-const tabs=['Overview','Orders','Products','Customers','Reviews','Reports'],departments=['Fashion','Home','Beauty','Sports','Electronics']
+const tabs=['Overview','Orders','Products','Customers','Reviews','Reports','Vendors'],departments=['Fashion','Home','Beauty','Sports','Electronics']
 let data,page=0,code=location.hash.slice(1),search='',filter='',timer
 if(code)history.replaceState(null,'','/admin')
 async function api(op,body={}){
- const r=await fetch('/api/admin/'+op,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+ const r=await fetch((selling?'/api/vendor/':'/api/admin/')+op,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
  if(r.status===401&&op!=='login')location.reload()
  const v=await r.json();if(!r.ok)throw Error(v.error);return v
 }
@@ -11,6 +12,11 @@ function notify(s){clearTimeout(timer);$('notice').textContent=s;timer=setTimeou
 function fail(e){if($('problem'))$('problem').textContent=e.message;else notify(e.message)}
 async function init(){
  const v=await api('status')
+ if(selling){
+  document.title='ShopEase | Vendor dashboard'
+  document.querySelector('header .logo').href='/vendor'
+  if(!v.name)return vendorLogin()
+ }
  if(v.name){$('exit').hidden=false;return refresh()}
  $('screen').innerHTML=`<section class="login"><div class="preview"></div><form onsubmit="sign(event,${v.setup})"><small>STORE MANAGEMENT</small><h1>${v.setup?'Create your admin account':'Welcome back'}</h1>${v.setup?'<label>Setup code<input type="password" id="code" required></label><small>Use the private setup link printed by the server.</small><label>Name<input id="name" required maxlength="45"></label>':''}<label>Email<input type="email" id="email" required autocomplete="username"></label><label>Password<input id="pw" type="password" minlength="8" required autocomplete="${v.setup?'new-password':'current-password'}"></label><p id="problem"></p><button class="primary">${v.setup?'Create administrator':'Sign in'}</button></form></section>`
  if(v.setup)$('code').value=code
@@ -24,6 +30,7 @@ const table=(heads,rows)=>'<div class="scroll"><table><thead><tr>'+heads.map(h=>
 const valid=o=>!['Cancelled','Failed','Awaiting payment'].includes(o.status)
 const orderTable=orders=>table(['Order','Customer','Total','Payment','Status',''],orders.map(o=>['#'+o.id.slice(-7)+'<small>'+o.date+'</small>',esc(o.customer),money(o.amount),badge(o.payment,o.payment==='Due'||o.payment==='Pending'),badge(o.status,o.status==='Placed'),'<button onclick="inspect('+data.orders.indexOf(o)+')">View</button>']))
 function draw(){
+ if(selling)return drawVendor()
  $('tabs').innerHTML=tabs.map((t,i)=>'<button class="'+(page===i?'on':'')+'" onclick="go('+i+')">'+t+'</button>').join('')
  const {products,orders,customers,reviews}=data,low=products.filter(p=>p.active&&p.stock<=5),open=orders.filter(o=>valid(o)&&o.status!=='Delivered'),sales=orders.filter(o=>['Paid','Collected'].includes(o.payment))
  const sum=a=>a.reduce((n,o)=>n+o.amount,0)
@@ -35,7 +42,7 @@ function draw(){
  <div class="split"><section><h2>Order value</h2><small>Last 7 days · Includes test and unpaid orders</small><div class="chart">${days.map(d=>'<div title="'+money(d.value)+'"><small>'+Intl.NumberFormat('en',{notation:'compact'}).format(d.value)+'</small><i style="height:'+Math.max(3,124*d.value/peak)+'px"></i><small>'+d.name+'</small></div>').join('')}</div></section><section><div class="row"><h2>Restock soon</h2><button onclick="go(2,'Low stock')">View all</button></div>${low.length?low.slice(0,4).map(p=>'<div class="row mini"><button onclick="product('+p.id+')">'+esc(p.name)+'</button>'+badge(p.stock+' left',true)+'</div>').join(''):'<p>All active products have more than 5 units.</p>'}<small>Today’s deal · ${esc(products[data.deal].name)}</small></section></div>
  <section><div class="row"><h2>Latest orders</h2><button onclick="go(1)">View all</button></div>${orderTable(orders.slice(0,6))}</section>`
  }else{
- const choices=page===1?['Placed','Packed','In transit','Delivered','Awaiting payment','Cancelled','Failed']:page===2?['Low stock','Archived',...departments]:page===5?['Open','In review','Resolved']:[]
+ const choices=page===1?['Placed','Packed','In transit','Delivered','Awaiting payment','Cancelled','Failed']:page===2?['Low stock','Archived',...departments]:page===5?['Open','In review','Resolved']:page===6?['Pending','Approved','Suspended']:[]
  $('screen').innerHTML='<div class="row"><h1>'+tabs[page]+'</h1>'+(page===2?'<button class="primary" onclick="product()">+ Add product</button>':'')+'</div><section><div class="row"><input id="find" type="search" placeholder="Search '+tabs[page].toLowerCase()+'" oninput="search=this.value;list()">'+(choices.length?'<select aria-label="Filter" onchange="filter=this.value;list()"><option value="">All</option>'+choices.map(c=>'<option '+(filter===c?'selected':'')+'>'+c+'</option>').join('')+'</select>':'')+'</div><div id="list"></div></section>'
  $('find').value=search;list()
  }
@@ -44,8 +51,11 @@ function draw(){
 function list(){
  const {products,orders,customers,reviews}=data,match=x=>JSON.stringify(x).toLowerCase().includes(search.toLowerCase())
  if(page===1)$('list').innerHTML=orderTable(orders.filter(o=>match(o)&&(!filter||o.status===filter)))
- if(page===2)$('list').innerHTML=table(['Product','Department','Price','Stock','Visibility',''],products.filter(p=>match(p)&&(!filter||p.department===filter||filter==='Low stock'&&p.stock<=5&&p.active||filter==='Archived'&&!p.active)).map(p=>['<b>'+esc(p.name)+'</b><small>'+esc(p.description)+'</small>',p.department,money(p.price),badge(p.stock,p.stock<=5),p.active?'Listed':'Archived','<button onclick="product('+p.id+')">Edit</button>']))
+ if(page===2)$('list').innerHTML=table(['Product','Department','Price','Stock','Visibility',''],products.filter(p=>match(p)&&(!filter||p.department===filter||filter==='Low stock'&&p.stock<=5&&p.active||filter==='Archived'&&!p.active)).map(p=>['<b>'+esc(p.name)+'</b><small>'+esc(p.seller||'ShopEase')+' · '+esc(p.description)+'</small>',p.department,money(p.price),badge(p.stock,p.stock<=5),p.active?'Listed':'Archived','<button onclick="product('+p.id+')">Edit</button>']))
  if(page===3)$('list').innerHTML=table(['Name','Email','Joined','Orders','Order value'],customers.filter(match).map(c=>{const a=orders.filter(o=>o.uid===c.id&&valid(o));return [esc(c.name),esc(c.email),new Date(c.created).toLocaleDateString('en-GB'),a.length,money(a.reduce((n,o)=>n+o.amount,0))]}))
+ if(page===6)$('list').innerHTML=table(['Store','Contact','Products','Status',''],data.vendors.filter(v=>match(v)&&(!filter||v.status===filter)).map(v=>[
+  '<b>'+esc(v.name)+'</b><small>'+esc(v.description)+'</small>',esc(v.email),v.listings,badge(v.status,v.status!=='Approved'),
+  '<button onclick="reviewVendor('+v.uid+')">Review store</button>']))
  if(page===5)$('list').innerHTML=table(['Report','Item','Customer','Reason','Status',''],data.reports.filter(r=>match(r)&&(!filter||r.status===filter)).map(r=>[
   '#'+r.id+'<small>'+new Date(r.created).toLocaleDateString('en-GB')+'</small>',esc(r.item),esc(r.name),esc(r.reason),esc(r.status),
   '<button onclick="inspectReport('+r.id+')">View report</button>']))
@@ -81,7 +91,7 @@ function advance(i,cancel=false){
  if(confirm('Confirm this order as '+to+'?'))change('advance',{id:o.id,from:o.status,to})
 }
 function product(id=null){
- const p=data.products[id]||{name:'',description:'',department:'Fashion',stock:1,price:'',active:1}
+ const p=data.products.find(p=>p.id===id)||{name:'',description:'',department:'Fashion',stock:1,price:'',active:1}
  dialog(id===null?'New product':'Edit product',`<form onsubmit="submitProduct(event,${id})"><label>Name<input name="title" maxlength="60" value="${esc(p.name)}" required></label><label>Description<input name="desc" maxlength="140" value="${esc(p.description)}" required></label>
  <label>Department<select name="dept">${departments.map(d=>'<option '+(p.department===d?'selected':'')+'>'+d+'</option>').join('')}</select></label>
  <div class="pair"><label>Base price (₦)<input name="price" type="number" min="1" max="100000000" value="${p.price}" required></label><label>Stock<input type="number" name="stock" min="0" max="99999" value="${p.stock}" required></label></div>
@@ -92,7 +102,65 @@ async function submitProduct(e,id){
  e.preventDefault();const f=e.target.elements,file=f.picture.files[0];let image=''
  if(file){if(file.size>1000000)return fail(Error('Choose a photo up to 1 MB.'));image=await new Promise(resolve=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.readAsDataURL(file)})}
  e.target.querySelector('button').disabled=true
- await change('product',{id,revision:data.products[id]?.revision,name:f.title.value,description:f.desc.value,department:f.dept.value,price:Number(f.price.value),stock:Number(f.stock.value),active:!f.visibility.selectedIndex,image})
+ await change('product',{id,revision:data.products.find(p=>p.id===id)?.revision,name:f.title.value,description:f.desc.value,department:f.dept.value,price:Number(f.price.value),stock:Number(f.stock.value),active:!f.visibility.selectedIndex,image})
  e.target.querySelector('button').disabled=false
+}
+function reviewVendor(uid){
+ const v=data.vendors.find(x=>x.uid===uid)
+ const status=v.status==='Approved'?'Suspended':'Approved'
+ dialog('Review store',`<h3>${esc(v.name)}</h3><p>${esc(v.description)}</p>
+ <p>${esc(v.email)}</p><p>${v.listings} products · ${esc(v.status)}</p>
+ <p>${status==='Approved'?'The vendor can publish products and any listed items will be visible.':'Products will be hidden and the vendor cannot publish or edit listings.'}</p>
+ <button class="primary" id="decision">${status==='Approved'?'Approve store':'Suspend store'}</button>`)
+ $('decision').onclick=()=>change('vendor-status',{uid,status,previous:v.status})
+}
+
+function vendorLogin(register=false){
+ $('screen').innerHTML=`<section class="login"><div class="preview"></div><form id="sellerForm">
+ <small>SELL ON SHOPEASE</small><h1>${register?'Open your store':'Vendor sign in'}</h1>
+ ${register?`<p>Use a separate email for your store. An administrator will review your application.</p>
+ <label>Store name<input name="store" required maxlength="45"></label>
+ <label>Public store description<input name="bio" required maxlength="240" placeholder="What do you sell?"></label>`:''}
+ <label>Email<input name="email" type="email" required autocomplete="username"></label>
+ <label>Password<input name="password" type="password" required minlength="8" maxlength="160" autocomplete="${register?'new-password':'current-password'}"></label>
+ <p id="problem" role="alert"></p><button class="primary">${register?'Submit application':'Sign in'}</button>
+ <button type="button" onclick="vendorLogin(${!register})">${register?'Already registered? Sign in':'Apply to sell'}</button>
+ </form></section>`
+ $('sellerForm').onsubmit=async e=>{
+  e.preventDefault()
+  const f=e.target.elements,submit=e.target.querySelector('button')
+  submit.disabled=true
+  try{
+   await api(register?'register':'login',{name:f.store?.value,description:f.bio?.value,email:f.email.value,password:f.password.value})
+   location.reload()
+  }catch(err){submit.disabled=false;fail(err)}
+ }
+}
+
+function drawVendor(){
+ const {vendor:v,products,sales,issues}=data
+ const reload='<button onclick="refresh().catch(fail)">Refresh dashboard</button>'
+ $('tabs').innerHTML=''
+ $('screen').innerHTML=`<section class="hero"><small>VENDOR DASHBOARD · ${esc(v.status)}</small>
+ <h1>${esc(v.name)}</h1><p>${esc(v.description)}</p>
+ ${v.status==='Approved'?'<button onclick="product()">+ Add product</button>':''}</section>`
+ if(v.status!=='Approved'){
+  $('screen').innerHTML+='<section><h2>'+(v.status==='Pending'?'Application received':'Store suspended')+'</h2><p>'+
+   (v.status==='Pending'?'Once an admin approves your store, you can add your first product.':'Your listings are hidden. Contact ShopEase for a review.')+'</p>'+reload+'</section>'
+  return
+ }
+ $('tabs').innerHTML=['Products','Orders','Complaints'].map((label,i)=>`<button class="${page===i?'on':''}" onclick="go(${i})">${label}</button>`).join('')
+ const paid=sales.filter(x=>valid(x)&&['Paid','Collected'].includes(x.payment))
+ const metrics=[['Listed products',products.filter(p=>p.active).length],['Open orders',new Set(sales.filter(x=>valid(x)&&x.status!=='Delivered').map(x=>x.id)).size],['Units sold',paid.reduce((n,x)=>n+x.quantity,0)],['Gross sales',money(paid.reduce((n,x)=>n+x.gross,0))]]
+ $('screen').innerHTML+='<div class="tiles">'+metrics.map(([title,value])=>`<div class="tile"><small>${title}</small><strong>${value}</strong></div>`).join('')+'</div>'
+ let content
+ if(page===0)content=table(['Product','Price','Stock','Visibility',''],products.map(p=>[
+  `<img width="48" height="48" style="object-fit:contain;vertical-align:middle" src="/photo/${p.id}?v=${p.revision}" alt=""> <b>${esc(p.name)}</b>`,
+  money(p.price),badge(p.stock,p.stock<=5),p.active?'Listed':'Archived',`<button onclick="product(${p.id})">Edit</button>`]))
+ if(page===1)content=table(['Order','Product','Quantity','Subtotal','Payment','Status'],sales.map(x=>[
+  '#'+esc(x.id.slice(-7))+'<small>'+new Date(x.created).toLocaleDateString('en-GB')+'</small>',esc(x.item)+'<small>'+esc(x.variant)+'</small>',x.quantity,money(x.gross),esc(x.payment),badge(x.status,x.status!=='Delivered')]))
+ if(page===2)content=table(['Date','Item','Reason','Status'],issues.map(x=>[new Date(x.created).toLocaleDateString('en-GB'),esc(x.item),esc(x.reason),esc(x.status)]))
+ $('screen').innerHTML+=`<section><div class="row"><h2>${['Your products','Order items','Item complaints'][page]}</h2>${reload}</div>${content}</section>
+ <small>Gross sales include paid and collected items before order discounts, excluding delivery. ShopEase manages shipping and complaint resolution.</small>`
 }
 init().catch(fail)
