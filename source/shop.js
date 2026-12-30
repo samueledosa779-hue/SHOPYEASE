@@ -291,11 +291,55 @@ function personal(){
  $('personal').innerHTML=(rec.length?'<h2>Recently viewed</h2>'+suggest(rec):'')+'<h2>Recommended for you</h2>'+suggest(ids.length?ids:picks.slice(0,5))
 }
 function options(arr,n=0){return arr.map((a,k)=>'<option value="'+k+'" '+(k===n?'selected':'')+'>'+escapeText(a)+'</option>').join('')}
+function visitStore(i){
+ const p=products[i]
+ const items=products.filter(x=>x.active&&x.vendor===p.vendor)
+ popup(p.seller,`<section style="text-align:left;overflow-wrap:anywhere">
+ ${p.banner?`<img alt="" src="/store-art/${p.vendor}/banner" style="width:100%;height:155px;object-fit:cover;border-radius:18px">`:''}
+ <div class="row">${p.logo?`<img alt="" src="/store-art/${p.vendor}/logo" width="64" height="64" style="object-fit:cover;border-radius:50%">`:''}<h3>${escapeText(p.seller)}</h3></div>
+ <p>${escapeText(p.bio)}</p><button class="pill" onclick="openMessages(${p.vendor})">Message seller</button>
+ <h3>Shop all · ${items.length}</h3>
+ <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:10px">${items.map(x=>`<button class="panelBox" onclick="details(${x.i})">${art(x.i)}<b>${escapeText(x.name)}</b><br>${money(x.price)}</button>`).join('')}</div></section>`,'wide')
+}
+function galleryImages(i){
+ const p=products[i],photos=[art(i)]
+ if(!p.photo&&!p.extras)photos.push(alternate(i))
+ for(let j=1;j<=(p.extras||0);j++)photos.push(`<span class="art" style="background:url('/gallery/${i}/${j}?v=${p.revision}') center/contain no-repeat"></span>`)
+ return photos.slice(0,5)
+}
+function returnOptions(o,k){
+ if(o.status!=='Delivered')return ''
+ return (o.lines||[]).map((line,j)=>{
+  const r=myReturns.find(x=>x.oid===o.id&&x.line===j)
+  if(r)return `<div class="panelBox"><b>${escapeText(r.item)} · ${escapeText(r.status)}</b><p>Return #${r.id} · ${money(r.amount)}</p>${escapeText(r.note||'Waiting for review')}</div>`
+  return `<button class="secondary" onclick="returnItem(${k},${j})">Return ${escapeText(line.name)} · ${escapeText(line.variant)} × ${line.n}</button>`
+ }).join('')
+}
+function returnItem(k,j){
+ const order=state.orders[k],item=order.lines[j]
+ popup('Request a return',`<h3>${escapeText(item.name)} × ${item.n}</h3><p>${escapeText(item.variant)}</p>
+ <small>This request covers all units on this line. Refund amounts exclude delivery and reflect discounts.</small>
+ <form id="returnForm"><label>Reason<input name="reason" required maxlength="800" placeholder="What went wrong?"></label>
+ <label>Photo evidence (optional, up to 1 MB)<input type="file" name="proof" accept="image/jpeg,image/png,image/webp"></label>
+ <p role="alert"></p><button class="pill">Submit return</button><button type="button" class="secondary" onclick="orders()">Back</button></form>`)
+ $('returnForm').onsubmit=async e=>{
+  e.preventDefault()
+  const form=e.target,button=form.querySelector('button')
+  button.disabled=true
+  try{
+   const proof=await shopImage(form.elements.proof.files[0])
+   await api('return',{oid:order.id,line:j,reason:form.elements.reason.value,proof})
+   applyStore(await api('store'))
+   if(form.isConnected){orders();message('Return sent for review')}
+  }catch(err){button.disabled=false;form.querySelector('p').textContent=err.message}
+ }
+}
+
 function details(i){
  let p=products[i];if(!p.active)return;state.recent=[i,...state.recent.filter(x=>x!==i)].slice(0,6);save();personal()
  const related=featured.filter(x=>x.type===p.type&&x.i!==i).slice(0,4).map(x=>x.i)
- popup(p.name,`<div class="productView"><section><button id="gallery" aria-label="Switch product photo" onclick="swapPhoto(${i})">${art(i)}</button><div class="row thumbs"><button aria-label="Main photo" onclick="swapPhoto(${i},0)">${art(i)}</button><button aria-label="Alternate photo" onclick="swapPhoto(${i},1)">${alternate(i)}</button></div></section>
- <section><div class="eyebrow">${p.type}</div><h3>${p.desc}</h3><p>Sold by <b>${escapeText(p.seller||'ShopEase')}</b>${p.bio?'<br><small>'+escapeText(p.bio)+'</small>':''}</p><div class="price">${money(p.price)} ${discounts[i]?'<small>'+discounts[i]+'% off</small>':''}</div><p>${specs[i]} · ${stock(i)} left</p>
+ popup(p.name,`<div class="productView"><section><button id="gallery" aria-label="Switch product photo" onclick="swapPhoto(${i})">${art(i)}</button><div class="row thumbs" style="flex-wrap:wrap">${galleryImages(i).map((photo,j)=>`<button aria-label="Photo ${j+1}" onclick="swapPhoto(${i},${j})">${photo}</button>`).join('')}</div></section>
+ <section><div class="eyebrow">${p.type}</div><h3>${p.desc}</h3><p>Sold by <b>${escapeText(p.seller||'ShopEase')}</b>${p.bio?'<br><small>'+escapeText(p.bio)+'</small>':''}</p>${p.vendor?`<div class="row"><button class="secondary" onclick="visitStore(${i})">Visit store</button><button class="secondary" onclick="openMessages(${p.vendor})">Message seller</button></div>`:''}<div class="price">${money(p.price)} ${discounts[i]?'<small>'+discounts[i]+'% off</small>':''}</div><p>${specs[i]} · ${stock(i)} left</p>
  <div class="row"><div>Size<select id="sizeOpt">${options(sizes(i))}</select></div><div>Colour<select id="colourOpt" onchange="document.getElementById('gallery').classList.toggle('grey',!!this.selectedIndex)">${options(colours(i))}</select></div></div>
  <button class="pill" onclick="add(${i},this,$('sizeOpt').selectedIndex,$('colourOpt').selectedIndex,true)">Add to cart</button>
  <button class="secondary" onclick="toggleCompare(${i})">Compare products</button>
@@ -303,7 +347,11 @@ function details(i){
  <h3>Customer reviews</h3><div id="feedback">${reviews(i)}</div><form class="review" onsubmit="writeReview(event,${i})">${reviewPicker()}<input required maxlength="300" id="comment" aria-label="Review" placeholder="What did you think?"><button class="secondary">Post review</button></form>
  <h3>You may also like</h3>${suggest(related)}`,'wide')
 }
-function swapPhoto(i,n){let g=$('gallery');g.innerHTML=(n??!g.querySelector('.altshot'))?alternate(i):art(i)}
+function swapPhoto(i,n){
+ const g=$('gallery'),pics=galleryImages(i)
+ const pos=n??((Number(g.dataset.pos||0)+1)%pics.length)
+ g.dataset.pos=pos;g.innerHTML=pics[pos]
+}
 function reviews(i){return (state.reviews[i]||[]).map(r=>'<p><span class="scoreFace">'+bagFace(r.stars)+'</span><b>'+escapeText(r.name)+' · '+'★'.repeat(r.stars)+'</b><br>'+escapeText(r.text)+'</p>').join('')||'<small>Be the first to review this product .</small>'}
 
 function toggleCompare(i){
@@ -342,7 +390,7 @@ function mascot(happy){return '<div class="logo mood '+(happy?'happy':'sad')+'">
 const regions='Abia|Adamawa|Akwa Ibom|Anambra|Bauchi|Bayelsa|Benue|Borno|Cross River|Delta|Ebonyi|Edo|Ekiti|Enugu|FCT Abuja|Gombe|Imo|Jigawa|Kaduna|Kano|Katsina|Kebbi|Kogi|Kwara|Lagos|Nasarawa|Niger|Ogun|Ondo|Osun|Oyo|Plateau|Rivers|Sokoto|Taraba|Yobe|Zamfara'.split('|')
 const fees=regions.map(r=>r==='FCT Abuja'?1500:r==='Lagos'?2000:['Kaduna','Kogi','Nasarawa','Niger'].includes(r)?2300:['Adamawa','Borno','Yobe','Sokoto'].includes(r)?4000:3000)
 
-let expressFee=1500
+let myReturns=[],expressFee=1500
 function bill(region,code,delivery='Standard'){
  const cost=total(),shipping=(code==='SHIPFREE'?0:fees[region])+(delivery==='Express'?expressFee:0),saving=code==='EASE10'?Math.round(cost/10):0
  return {cost,shipping,saving,delivery,amount:cost+shipping-saving}
@@ -468,6 +516,7 @@ function persist(){
 }
 function applyStore(v,initial=false){
  expressFee=v.expressFee??1500
+ myReturns=v.returns||[]
  mode=v.gateway
  if(initial){
   who=v.user?.email||''
@@ -488,7 +537,7 @@ function applyStore(v,initial=false){
   if(!products[i]){
    products[i]={i,latest:true};featured.unshift(products[i]);specs[i]=row.description;tones[i]='Original'
   }
-  Object.assign(products[i],{seller:row.seller,bio:row.bio,name:row.name,desc:row.description,type:row.department,price:row.price,stock:row.stock,active:row.active,photo:row.photo,revision:row.revision})
+  Object.assign(products[i],{seller:row.seller,bio:row.bio,vendor:row.vendor,logo:row.logo,banner:row.banner,extras:row.extras,name:row.name,desc:row.description,type:row.department,price:row.price,stock:row.stock,active:row.active,photo:row.photo,revision:row.revision})
   basePrices[i]=row.price
   if(i===dealId)products[i].price=Math.round(row.price*.8)
  }
@@ -639,7 +688,7 @@ function deliveryScene(o){
  <div class="route"></div>${milestones.map((s,j)=>`<i class="${step>=j?'passed':''}" style="left:${12.5+25*j}%"></i>`).join('')}${vehicle(fast)}</div>
  <div class="stops">${milestones.map((s,j)=>`<span ${step===j?'aria-current="step"':''}>${s}</span>`).join('')}</div></div>`
 }
-function orderSnapshot(){return JSON.stringify(state.orders.map(o=>[o.id,o.status,o.payment]))}
+function orderSnapshot(){return JSON.stringify([state.orders.map(o=>[o.id,o.status,o.payment]),myReturns])}
 async function cancelMine(id){
  const order=state.orders.find(o=>o.id===id)
  if(!order||busy||!confirm('Cancel this entire order? '+(order.payment==='Paid'?'ShopEase must process your refund manually.':'This cannot be undone.')))return
@@ -660,7 +709,7 @@ function orders(){
   ${o.payment==='Refund due'?'<p>Cancelled. Your refund requires manual processing by ShopEase.</p>':''}
   ${cancellable?`<button class="secondary cancelMine" onclick="cancelMine(state.orders[${k}].id)">Cancel order</button>`:''}
   ${o.status==='Awaiting payment'?`<button class="secondary" onclick="verifyPayment(state.orders[${k}].id)">Check payment</button>`:''}
-  ${o.status==='Cancelled'||o.status==='Failed'?'':reportButtons(o,k)}</section>`
+  ${o.status==='Cancelled'||o.status==='Failed'?'':reportButtons(o,k)}${returnOptions(o,k)}</section>`
  }).join('')||'No orders yet.','tracking')
  modal.dataset.snapshot=orderSnapshot()
 }
