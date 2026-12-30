@@ -1,0 +1,827 @@
+{
+  "products": [
+    {
+      "name": "Studio One",
+      "i": 0,
+      "price": 42500,
+      "type": "Electronics",
+      "desc": "Wireless over-ear headphones",
+      "keywords": "Headphones",
+      "sizes": [
+        "Standard"
+      ],
+      "colors": [
+        "Ivory"
+      ],
+      "spec": "40 mm drivers"
+    },
+    {
+      "name": "Pocket 35",
+      "i": 1,
+      "price": 85000,
+      "type": "Electronics",
+      "desc": "Compact digital camera",
+      "keywords": "Cameras",
+      "sizes": [
+        "Standard"
+      ],
+      "colors": [
+        "Silver"
+      ],
+      "spec": "24 MP sensor"
+    },
+    {
+      "name": "Tempo Fit",
+      "i": 2,
+      "price": 32000,
+      "type": "Electronics",
+      "desc": "Fitness smartwatch",
+      "keywords": "Watches",
+      "sizes": [
+        "Standard"
+      ],
+      "colors": [
+        "Orange"
+      ],
+      "spec": "1.6-inch display"
+    },
+    {
+      "name": "Mini Boom",
+      "i": 3,
+      "price": 24500,
+      "type": "Electronics",
+      "desc": "Portable Bluetooth speaker",
+      "keywords": "Speakers",
+      "sizes": [
+        "Standard"
+      ],
+      "colors": [
+        "Sage"
+      ],
+      "spec": "10 W output"
+    },
+    {
+      "name": "Cloud ANC",
+      "i": 4,
+      "price": 59000,
+      "type": "Electronics",
+      "desc": "Noise-cancelling headphones",
+      "keywords": "Headphones",
+      "sizes": [
+        "Standard"
+      ],
+      "colors": [
+        "Black"
+      ],
+      "spec": "Active noise cancellation"
+    },
+    {
+      "name": "Snap Mini",
+      "i": 5,
+      "price": 72000,
+      "type": "Electronics",
+      "desc": "Travel camera",
+      "keywords": "Cameras",
+      "sizes": [
+        "Standard"
+      ],
+      "colors": [
+        "Black"
+      ],
+      "spec": "16 MP sensor"
+    },
+    {
+      "name": "Pulse Pro",
+      "i": 6,
+      "price": 48000,
+      "type": "Electronics",
+      "desc": "Sports smartwatch",
+      "keywords": "Watches",
+      "sizes": [
+        "Standard"
+      ],
+      "colors": [
+        "Black"
+      ],
+      "spec": "1.8-inch display"
+    },
+    {
+      "name": "Wave Go",
+      "i": 7,
+      "price": 19500,
+      "type": "Electronics",
+      "desc": "Wireless mini speaker",
+      "keywords": "Speakers",
+      "sizes": [
+        "Standard"
+      ],
+      "colors": [
+        "Charcoal"
+      ],
+      "spec": "8 W output"
+    },
+    {
+      "name": "Court Low",
+      "desc": "Retro sneakers",
+      "price": 38000,
+      "type": "Fashion",
+      "i": 8,
+      "sizes": [
+        "EU 39",
+        "EU 40",
+        "EU 41",
+        "EU 42",
+        "EU 43"
+      ],
+      "colors": [
+        "Forest",
+        "Graphite"
+      ],
+      "spec": "Rubber sole"
+    },
+    {
+      "name": "Luna Tote",
+      "desc": "Tan leather handbag",
+      "price": 28500,
+      "type": "Fashion",
+      "i": 9,
+      "sizes": [
+        "Standard"
+      ],
+      "colors": [
+        "Tan",
+        "Graphite"
+      ],
+      "spec": "Adjustable strap"
+    },
+    {
+      "name": "Ember Hoodie",
+      "desc": "Cotton pullover",
+      "price": 21000,
+      "type": "Fashion",
+      "i": 10,
+      "sizes": [
+        "S",
+        "M",
+        "L",
+        "XL"
+      ],
+      "colors": [
+        "Orange",
+        "Graphite"
+      ],
+      "spec": "Cotton blend"
+    },
+    {
+      "name": "Metro Pack",
+      "desc": "Canvas backpack",
+      "price": 18000,
+      "type": "Fashion",
+      "i": 11,
+      "sizes": [
+        "Standard"
+      ],
+      "colors": [
+        "Navy",
+        "Graphite"
+      ],
+      "spec": "20 L capacity"
+    },
+    {
+      "name": "Sunrise Pot",
+      "desc": "Lidded enamel cooking pot",
+      "price": 24000,
+      "type": "Home",
+      "i": 12,
+      "sizes": [
+        "Standard"
+      ],
+      "colors": [
+        "Yellow"
+      ],
+      "spec": "4 L capacity"
+    },
+    {
+      "name": "Halo Lamp",
+      "desc": "Bedside table lamp",
+      "price": 16500,
+      "type": "Home",
+      "i": 13,
+      "sizes": [
+        "Standard"
+      ],
+      "colors": [
+        "Cream"
+      ],
+      "spec": "Warm LED"
+    },
+    {
+      "name": "Swift Kettle",
+      "desc": "Electric kettle",
+      "price": 19500,
+      "type": "Home",
+      "i": 14,
+      "sizes": [
+        "Standard"
+      ],
+      "colors": [
+        "Silver"
+      ],
+      "spec": "1.7 L capacity"
+    },
+    {
+      "name": "Fern Cushion",
+      "desc": "Soft throw pillow",
+      "price": 8500,
+      "type": "Home",
+      "i": 15,
+      "sizes": [
+        "Standard"
+      ],
+      "colors": [
+        "Green",
+        "Graphite"
+      ],
+      "spec": "45 x 45 cm"
+    },
+    {
+      "name": "Amber Bloom",
+      "desc": "Eau de parfum",
+      "price": 25000,
+      "type": "Beauty",
+      "i": 16,
+      "sizes": [
+        "Standard"
+      ],
+      "colors": [
+        "Amber"
+      ],
+      "spec": "50 ml"
+    },
+    {
+      "name": "Rose Cloud",
+      "desc": "Body lotion",
+      "price": 7600,
+      "type": "Beauty",
+      "i": 17,
+      "sizes": [
+        "Standard"
+      ],
+      "colors": [
+        "Pink"
+      ],
+      "spec": "250 ml"
+    },
+    {
+      "name": "Ruby Silk",
+      "desc": "Red satin lipstick",
+      "price": 5200,
+      "type": "Beauty",
+      "i": 18,
+      "sizes": [
+        "Standard"
+      ],
+      "colors": [
+        "Red"
+      ],
+      "spec": "3.5 g"
+    },
+    {
+      "name": "Aqua Dew",
+      "desc": "Face moisturiser",
+      "price": 9600,
+      "type": "Beauty",
+      "i": 19,
+      "sizes": [
+        "Standard"
+      ],
+      "colors": [
+        "Teal"
+      ],
+      "spec": "50 ml"
+    },
+    {
+      "name": "Court Pro",
+      "desc": "Outdoor basketball",
+      "price": 14000,
+      "type": "Sports",
+      "i": 20,
+      "sizes": [
+        "Standard"
+      ],
+      "colors": [
+        "Orange"
+      ],
+      "spec": "Size 7"
+    },
+    {
+      "name": "Flow Mat",
+      "desc": "Yoga mat",
+      "price": 12500,
+      "type": "Sports",
+      "i": 21,
+      "sizes": [
+        "Standard"
+      ],
+      "colors": [
+        "Lavender"
+      ],
+      "spec": "6 mm thick"
+    },
+    {
+      "name": "Iron Grip",
+      "desc": "Hex dumbbell",
+      "price": 11000,
+      "type": "Sports",
+      "i": 22,
+      "sizes": [
+        "Standard"
+      ],
+      "colors": [
+        "Black"
+      ],
+      "spec": "5 kg"
+    },
+    {
+      "name": "Hydro Go",
+      "desc": "Reusable sports bottle",
+      "price": 6900,
+      "type": "Sports",
+      "i": 23,
+      "sizes": [
+        "Standard"
+      ],
+      "colors": [
+        "Blue",
+        "Graphite"
+      ],
+      "spec": "750 ml"
+    },
+    {
+      "name": "Noir Shades",
+      "desc": "Black frame sunglasses",
+      "price": 12500,
+      "i": 24,
+      "type": "Fashion",
+      "keywords": "Sunglasses ",
+      "latest": true,
+      "sizes": [
+        "Standard"
+      ],
+      "colors": [
+        "Black"
+      ],
+      "spec": "Polarised lenses"
+    },
+    {
+      "name": "Field Cap",
+      "desc": "Green baseball cap",
+      "price": 7200,
+      "i": 25,
+      "type": "Fashion",
+      "keywords": "Caps ",
+      "latest": true,
+      "sizes": [
+        "Standard"
+      ],
+      "colors": [
+        "Green",
+        "Graphite"
+      ],
+      "spec": "Adjustable strap"
+    },
+    {
+      "name": "Coast Denim",
+      "desc": "Light wash jeans",
+      "price": 23500,
+      "i": 26,
+      "type": "Fashion",
+      "keywords": "Jeans ",
+      "latest": true,
+      "sizes": [
+        "28",
+        "30",
+        "32",
+        "34",
+        "36"
+      ],
+      "colors": [
+        "Blue"
+      ],
+      "spec": "Straight fit"
+    },
+    {
+      "name": "Heritage Belt",
+      "desc": "Tan leather belt",
+      "price": 11500,
+      "i": 27,
+      "type": "Fashion",
+      "keywords": "Belts ",
+      "latest": true,
+      "sizes": [
+        "S",
+        "M",
+        "L",
+        "XL"
+      ],
+      "colors": [
+        "Tan"
+      ],
+      "spec": "Genuine leather"
+    },
+    {
+      "name": "Bordeaux Boot",
+      "desc": "Burgundy ankle boots",
+      "price": 39500,
+      "i": 28,
+      "type": "Fashion",
+      "keywords": "Boots ",
+      "latest": true,
+      "sizes": [
+        "EU 39",
+        "EU 40",
+        "EU 41",
+        "EU 42",
+        "EU 43"
+      ],
+      "colors": [
+        "Burgundy",
+        "Graphite"
+      ],
+      "spec": "Rubber sole"
+    },
+    {
+      "name": "Toast Duo",
+      "desc": "Two-slice toaster",
+      "price": 26000,
+      "i": 29,
+      "type": "Home",
+      "keywords": "Toasters ",
+      "latest": true,
+      "sizes": [
+        "Standard"
+      ],
+      "colors": [
+        "White"
+      ],
+      "spec": "6 browning levels"
+    },
+    {
+      "name": "Terra Vase",
+      "desc": "Terracotta flower vase",
+      "price": 12500,
+      "i": 30,
+      "type": "Home",
+      "keywords": "Vases ",
+      "latest": true,
+      "sizes": [
+        "Standard"
+      ],
+      "colors": [
+        "Clay"
+      ],
+      "spec": "25 cm tall"
+    },
+    {
+      "name": "Forest Mug",
+      "desc": "Ceramic coffee mug",
+      "price": 4500,
+      "i": 31,
+      "type": "Home",
+      "keywords": "Mugs ",
+      "latest": true,
+      "sizes": [
+        "Standard"
+      ],
+      "colors": [
+        "Green",
+        "Graphite"
+      ],
+      "spec": "350 ml"
+    },
+    {
+      "name": "Blend Max",
+      "desc": "Countertop blender",
+      "price": 43000,
+      "i": 32,
+      "type": "Home",
+      "keywords": "Blenders ",
+      "latest": true,
+      "sizes": [
+        "Standard"
+      ],
+      "colors": [
+        "Red"
+      ],
+      "spec": "1.5 L capacity"
+    },
+    {
+      "name": "Blue Skillet",
+      "desc": "Nonstick frying pan",
+      "price": 16000,
+      "i": 33,
+      "type": "Home",
+      "keywords": "Cookware ",
+      "latest": true,
+      "sizes": [
+        "Standard"
+      ],
+      "colors": [
+        "Blue"
+      ],
+      "spec": "26 cm diameter"
+    },
+    {
+      "name": "Blush Air",
+      "desc": "Pink hair dryer",
+      "price": 29000,
+      "i": 34,
+      "type": "Beauty",
+      "keywords": "Hair dryers ",
+      "latest": true,
+      "sizes": [
+        "Standard"
+      ],
+      "colors": [
+        "Pink",
+        "Graphite"
+      ],
+      "spec": "1800 W"
+    },
+    {
+      "name": "Peach Gloss",
+      "desc": "Peach nail polish",
+      "price": 3500,
+      "i": 35,
+      "type": "Beauty",
+      "keywords": "Nail polish ",
+      "latest": true,
+      "sizes": [
+        "Standard"
+      ],
+      "colors": [
+        "Peach"
+      ],
+      "spec": "12 ml"
+    },
+    {
+      "name": "Bamboo Brush",
+      "desc": "Wooden hairbrush",
+      "price": 5500,
+      "i": 36,
+      "type": "Beauty",
+      "keywords": "Hairbrushes ",
+      "latest": true,
+      "sizes": [
+        "Standard"
+      ],
+      "colors": [
+        "Natural"
+      ],
+      "spec": "Bamboo handle"
+    },
+    {
+      "name": "Lavender Soft",
+      "desc": "Hand cream",
+      "price": 4200,
+      "i": 37,
+      "type": "Beauty",
+      "keywords": "Hand creams ",
+      "latest": true,
+      "sizes": [
+        "Standard"
+      ],
+      "colors": [
+        "Lavender"
+      ],
+      "spec": "75 ml"
+    },
+    {
+      "name": "Golden Compact",
+      "desc": "Pocket makeup mirror",
+      "price": 7900,
+      "i": 38,
+      "type": "Beauty",
+      "keywords": "Mirrors ",
+      "latest": true,
+      "sizes": [
+        "Standard"
+      ],
+      "colors": [
+        "Gold"
+      ],
+      "spec": "2x magnification"
+    },
+    {
+      "name": "Match One",
+      "desc": "Classic football",
+      "price": 14500,
+      "i": 39,
+      "type": "Sports",
+      "keywords": "Footballs soccer ball",
+      "latest": true,
+      "sizes": [
+        "Standard"
+      ],
+      "colors": [
+        "White"
+      ],
+      "spec": "Size 5"
+    },
+    {
+      "name": "Ace Strike",
+      "desc": "Tennis racket",
+      "price": 27500,
+      "i": 40,
+      "type": "Sports",
+      "keywords": "Tennis rackets ",
+      "latest": true,
+      "sizes": [
+        "Standard"
+      ],
+      "colors": [
+        "Red"
+      ],
+      "spec": "27 inches"
+    },
+    {
+      "name": "Trail Guard",
+      "desc": "Cycling helmet",
+      "price": 25000,
+      "i": 41,
+      "type": "Sports",
+      "keywords": "Helmets bicycle bike",
+      "latest": true,
+      "sizes": [
+        "S",
+        "M",
+        "L",
+        "XL"
+      ],
+      "colors": [
+        "Green"
+      ],
+      "spec": "Adjustable fit"
+    },
+    {
+      "name": "Ring Pro",
+      "desc": "Boxing gloves",
+      "price": 21000,
+      "i": 42,
+      "type": "Sports",
+      "keywords": "Boxing gloves ",
+      "latest": true,
+      "sizes": [
+        "Standard"
+      ],
+      "colors": [
+        "Blue"
+      ],
+      "spec": "12 oz"
+    },
+    {
+      "name": "Sprint Rope",
+      "desc": "Skipping rope",
+      "price": 6300,
+      "i": 43,
+      "type": "Sports",
+      "keywords": "Skipping ropes jump rope",
+      "latest": true,
+      "sizes": [
+        "Standard"
+      ],
+      "colors": [
+        "Orange"
+      ],
+      "spec": "2.8 m rope"
+    },
+    {
+      "name": "Nova X",
+      "desc": "Green smartphone",
+      "price": 215000,
+      "i": 44,
+      "type": "Electronics",
+      "keywords": "Phones mobile phone android",
+      "latest": true,
+      "sizes": [
+        "Standard"
+      ],
+      "colors": [
+        "Forest",
+        "Graphite"
+      ],
+      "spec": "128 GB storage"
+    },
+    {
+      "name": "Airbook 14",
+      "desc": "14-inch laptop",
+      "price": 490000,
+      "i": 45,
+      "type": "Electronics",
+      "keywords": "Laptops computer notebook",
+      "latest": true,
+      "sizes": [
+        "Standard"
+      ],
+      "colors": [
+        "Silver"
+      ],
+      "spec": "16 GB RAM / 512 GB SSD"
+    },
+    {
+      "name": "Pods Lite",
+      "desc": "Wireless earbuds",
+      "price": 22500,
+      "i": 46,
+      "type": "Electronics",
+      "keywords": "Earbuds earphones",
+      "latest": true,
+      "sizes": [
+        "Standard"
+      ],
+      "colors": [
+        "White"
+      ],
+      "spec": "Bluetooth 5.3"
+    },
+    {
+      "name": "Arcade Pad",
+      "desc": "Game controller",
+      "price": 32000,
+      "i": 47,
+      "type": "Electronics",
+      "keywords": "Controllers gaming gamepad",
+      "latest": true,
+      "sizes": [
+        "Standard"
+      ],
+      "colors": [
+        "Black"
+      ],
+      "spec": "Wireless USB"
+    },
+    {
+      "name": "Glide Mouse",
+      "desc": "Wireless mouse",
+      "price": 10500,
+      "i": 48,
+      "type": "Electronics",
+      "keywords": "Computer mice computer mouse",
+      "latest": true,
+      "sizes": [
+        "Standard"
+      ],
+      "colors": [
+        "Teal",
+        "Graphite"
+      ],
+      "spec": "1600 DPI"
+    }
+  ],
+  "departments": [
+    "Fashion",
+    "Home",
+    "Beauty",
+    "Sports",
+    "Electronics"
+  ],
+  "regions": [
+    "Abia",
+    "Adamawa",
+    "Akwa Ibom",
+    "Anambra",
+    "Bauchi",
+    "Bayelsa",
+    "Benue",
+    "Borno",
+    "Cross River",
+    "Delta",
+    "Ebonyi",
+    "Edo",
+    "Ekiti",
+    "Enugu",
+    "FCT Abuja",
+    "Gombe",
+    "Imo",
+    "Jigawa",
+    "Kaduna",
+    "Kano",
+    "Katsina",
+    "Kebbi",
+    "Kogi",
+    "Kwara",
+    "Lagos",
+    "Nasarawa",
+    "Niger",
+    "Ogun",
+    "Ondo",
+    "Osun",
+    "Oyo",
+    "Plateau",
+    "Rivers",
+    "Sokoto",
+    "Taraba",
+    "Yobe",
+    "Zamfara"
+  ]
+}
