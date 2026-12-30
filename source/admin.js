@@ -58,7 +58,7 @@ function list(){
  if(page===8)$('list').innerHTML='<small>Latest 500 events</small>'+table(['When','Account','Role','Activity','Reference'],data.activity.filter(match).map(r=>[
   new Date(r.created).toLocaleString('en-GB'),esc(r.name)+' #'+r.actor,esc(r.role),esc(r.action),esc(r.subject)]))
  if(page===6)$('list').innerHTML=table(['Store','Contact','Products','Status',''],data.vendors.filter(v=>match(v)&&(!filter||v.status===filter)).map(v=>[
-  '<b>'+esc(v.name)+'</b><small>'+esc(v.description)+'</small>',esc(v.email),v.listings,badge(v.status,v.status!=='Approved'),
+  '<b>'+esc(v.name)+'</b><small>'+esc(v.description)+'</small>',esc(v.email),v.listings,badge(v.status,v.status!=='Approved')+(v.verified?badge('✓ Verified',false):''),
   '<button onclick="reviewVendor('+v.uid+')">Review store</button>']))
  if(page===5)$('list').innerHTML=table(['Report','Item','Customer','Reason','Status',''],data.reports.filter(r=>match(r)&&(!filter||r.status===filter)).map(r=>[
   '#'+r.id+'<small>'+new Date(r.created).toLocaleDateString('en-GB')+'</small>',esc(r.item),esc(r.name),esc(r.reason),esc(r.status),
@@ -123,7 +123,12 @@ function reviewVendor(uid){
  dialog('Review store',`<h3>${esc(v.name)}</h3><p>${esc(v.description)}</p>
  <p>${esc(v.email)}</p><p>${v.listings} products · ${esc(v.status)}</p>
  <p>${status==='Approved'?'The vendor can publish products and any listed items will be visible.':'Products will be hidden and the vendor cannot publish or edit listings.'}</p>
+ ${v.status==='Approved'?`<p>Verification is a public badge. Confirm the business details before granting it.</p><button id="verifyStore">${v.verified?'Remove verification':'Verify store'}</button>`:''}
  <button class="primary" id="decision">${status==='Approved'?'Approve store':'Suspend store'}</button>`)
+ if($('verifyStore'))$('verifyStore').onclick=()=>{
+  if(confirm((v.verified?'Remove verification for ':'Show the verified seller badge for ')+v.name+'?'))
+   change('verify-store',{uid,name:v.name,verified:!v.verified})
+ }
  $('decision').onclick=()=>change('vendor-status',{uid,status,previous:v.status})
 }
 
@@ -149,35 +154,100 @@ function vendorLogin(register=false){
  }
 }
 
+let salesDays=7
+function vendorInsights(paid,days,clock=Date.now()){
+ // Use Nigerian business days regardless of the device time zone.
+ const day=86400000,offset=3600000,today=Math.floor((clock+offset)/day)
+ const bins=Array.from({length:days},(_,i)=>({date:new Date((today-days+1+i)*day).toLocaleDateString('en-GB',{timeZone:'UTC',day:'numeric',month:'short'}),gross:0,units:0}))
+ const orders=new Set(),items=new Map()
+ let gross=0,units=0
+ for(const x of paid){
+  const i=Math.floor((x.created+offset)/day)-today+days-1
+  if(!bins[i])continue
+  bins[i].gross+=x.gross;bins[i].units+=x.quantity
+  gross+=x.gross;units+=x.quantity;orders.add(x.id)
+  const row=items.get(x.pid)||{name:x.item,units:0,gross:0}
+  row.units+=x.quantity;row.gross+=x.gross;items.set(x.pid,row)
+ }
+ return {bins,orders:orders.size,gross,units,top:[...items.values()].sort((a,b)=>b.gross-a.gross).slice(0,5)}
+}
+function analytics(paid){
+ const a=vendorInsights(paid,salesDays),peak=Math.max(1,...a.bins.map(x=>x.gross))
+ const bars=a.bins.map((x,i)=>{
+  const tip=x.date+' · '+money(x.gross)+' · '+x.units+' units'
+  return `<button title="${tip}" aria-label="${tip}" onclick="inspectDay(this)" onfocus="inspectDay(this)" onmouseenter="inspectDay(this)" style="padding:0;height:100%;min-width:0;flex:1;display:flex;align-items:end;background:transparent"><span style="width:100%;background:${x.gross?'#118062':'#dfeae5'};border-radius:6px 6px 0 0;height:${Math.max(2,x.gross/peak*100)}%"></span></button>`
+ }).join('')
+ return `<div class="row"><div><small>Gross sales · Last ${salesDays} days</small><h2>${money(a.gross)}</h2><small>${a.orders} orders · ${a.units} units sold</small></div>
+ <select aria-label="Sales period" style="width:auto" onchange="salesDays=Number(this.value);drawVendor()">${[7,14,30].map(n=>`<option value="${n}" ${salesDays===n?'selected':''}>Last ${n} days</option>`).join('')}</select></div>
+ <p id="dayReadout" aria-live="polite" style="margin-top:20px">${a.orders?'Choose a bar for daily sales':'No paid sales in this period'}</p>
+ <div style="display:flex;align-items:end;height:165px;gap:clamp(2px,0.6vw,10px);background:repeating-linear-gradient(to top,#dfeae5 0 1px,transparent 1px 25%)">${bars}</div>
+ <div class="row" style="margin:8px 0 24px"><small>${a.bins[0].date}</small><small>Order dates · Lagos time</small><small>${a.bins.at(-1).date}</small></div>
+ <h3>Top products by sales</h3>${table(['Product','Units','Gross sales'],a.top.map(x=>[esc(x.name),x.units,money(x.gross)]))}
+ <small>Gross sales exclude delivery and are shown before order discounts and refunds.</small>`
+}
+function inspectDay(button){$('dayReadout').textContent=button.title}
+function stockAlerts(items){
+ return items.filter(p=>p.active&&p.stock<=5).sort((a,b)=>a.stock-b.stock||a.id-b.id)
+}
+let checkingInventory=false
+async function checkInventory(){
+ if(checkingInventory||document.hidden||!data||data.vendor?.status!=='Approved'||$('edit').open)return
+ checkingInventory=true
+ const prior=data
+ try{
+  const {items}=await api('stock')
+  if(data!==prior||$('edit').open)return
+  if(items.length===prior.products.length&&items.every((x,i)=>x.id===prior.products[i].id&&x.revision===prior.products[i].revision))return
+  const latest=await api('dashboard')
+  if(data!==prior||$('edit').open)return
+  const old=new Map(prior.products.map(p=>[p.id,p.stock]))
+  const alerts=stockAlerts(latest.products||[]).filter(p=>!old.has(p.id)||old.get(p.id)>p.stock)
+  data=latest;drawVendor()
+  if(alerts.length)notify(alerts.length===1?alerts[0].name+' · '+(alerts[0].stock?alerts[0].stock+' left':'Sold out'):alerts.length+' items need restocking')
+ }catch{notify('Could not update inventory. Refresh your dashboard.')}
+ finally{checkingInventory=false}
+}
+if(selling){
+ setInterval(checkInventory,30000)
+ document.addEventListener('visibilitychange',checkInventory)
+}
+
 function drawVendor(){
  const {vendor:v,products,sales,issues}=data
  const reload='<button onclick="refresh().catch(fail)">Refresh dashboard</button>'
  $('tabs').innerHTML=''
  $('screen').innerHTML=`<section class="hero"><small>VENDOR DASHBOARD · ${esc(v.status)}</small>
- <h1>${esc(v.name)}</h1><p>${esc(v.description)}</p>
+ <h1>${esc(v.name)} ${v.verified?badge("✓ Verified seller",false):""}</h1><p>${esc(v.description)}</p>
  ${v.status==='Approved'?'<button onclick="product()">+ Add product</button><button onclick="customizeStore()">Edit storefront</button><button onclick="openMessages()">Messages</button>':''}</section>`
  if(v.status!=='Approved'){
   $('screen').innerHTML+='<section><h2>'+(v.status==='Pending'?'Application received':'Store suspended')+'</h2><p>'+
    (v.status==='Pending'?'Once an admin approves your store, you can add your first product.':'Your listings are hidden. Contact ShopEase for a review.')+'</p>'+reload+'</section>'
   return
  }
- $('tabs').innerHTML=['Products','Orders','Complaints'].map((label,i)=>`<button class="${page===i?'on':''}" onclick="go(${i})">${label}</button>`).join('')
+ const low=stockAlerts(products),empty=low.filter(p=>p.stock===0).length
+ $('tabs').innerHTML=['Products','Orders','Complaints','Analytics','Restock ('+low.length+')'].map((label,i)=>`<button class="${page===i?'on':''}" onclick="go(${i})">${label}</button>`).join('')
  const paid=sales.filter(x=>valid(x)&&['Paid','Collected'].includes(x.payment))
+ if(low.length&&page!==4)$('screen').innerHTML+=`<section role="status" class="row" style="background:#fff5de;border-color:#efce87;padding:16px"><div><b>Inventory alert</b><small>${empty} sold out · ${low.length-empty} low stock (1–5 left)</small></div><button onclick="go(4)">Review stock →</button></section>`
  const metrics=[['Listed products',products.filter(p=>p.active).length],['Open orders',new Set(sales.filter(x=>valid(x)&&x.status!=='Delivered').map(x=>x.id)).size],['Units sold',paid.reduce((n,x)=>n+x.quantity,0)],['Gross sales',money(paid.reduce((n,x)=>n+x.gross,0))]]
  $('screen').innerHTML+='<div class="tiles">'+metrics.map(([title,value])=>`<div class="tile"><small>${title}</small><strong>${value}</strong></div>`).join('')+'</div>'
  let content
+ if(page===3)content=analytics(paid)
+ if(page===4)content=low.length?table(['Product','Status','Stock',''],low.map(p=>[
+  '<b>'+esc(p.name)+'</b>',badge(p.stock?'Low stock':'Sold out',true),p.stock,
+  '<button class="primary" onclick="product('+p.id+')">Restock</button>'])):'<p>All listed items have more than 5 units in stock.</p>'
  if(page===0)content=table(['Product','Price','Stock','Visibility',''],products.map(p=>[
   `<img width="48" height="48" style="object-fit:contain;vertical-align:middle" src="/photo/${p.id}?v=${p.revision}" alt=""> <b>${esc(p.name)}</b>`,
   money(p.price),badge(p.stock,p.stock<=5),p.active?'Listed':'Archived',`<button onclick="product(${p.id})">Edit</button>`]))
  if(page===1)content=table(['Order','Product','Quantity','Subtotal','Payment','Status'],sales.map(x=>[
   '#'+esc(x.id.slice(-7))+'<small>'+new Date(x.created).toLocaleDateString('en-GB')+'</small>',esc(x.item)+'<small>'+esc(x.variant)+'</small>',x.quantity,money(x.gross),esc(x.payment),badge(x.status,x.status!=='Delivered')]))
  if(page===2)content=table(['Date','Item','Reason','Status'],issues.map(x=>[new Date(x.created).toLocaleDateString('en-GB'),esc(x.item),esc(x.reason),esc(x.status)]))
- $('screen').innerHTML+=`<section><div class="row"><h2>${['Your products','Order items','Item complaints'][page]}</h2>${reload}</div>${content}</section>
+ $('screen').innerHTML+=`<section><div class="row"><h2>${['Your products','Order items','Item complaints','Sales analytics','Restock inventory'][page]}</h2>${reload}</div>${content}</section>
  <small>Gross sales include paid and collected items before order discounts, excluding delivery. ShopEase manages shipping and complaint resolution.</small>`
 }
 function customizeStore(){
  const v=data.vendor
  dialog('Your storefront',`<form id="customize"><label>Store name<input name="store" maxlength="45" value="${esc(v.name)}" required></label>
+ ${v.verified?'<small>Changing your store name removes verification until an admin reviews it again.</small>':''}
  <label>Public description<input name="bio" maxlength="240" value="${esc(v.description)}" required></label>
  <label>Logo<input name="logo" type="file" accept="image/png,image/jpeg,image/webp"></label>
  <label>Banner<input name="banner" type="file" accept="image/png,image/jpeg,image/webp"></label>

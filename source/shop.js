@@ -291,12 +291,15 @@ function personal(){
  $('personal').innerHTML=(rec.length?'<h2>Recently viewed</h2>'+suggest(rec):'')+'<h2>Recommended for you</h2>'+suggest(ids.length?ids:picks.slice(0,5))
 }
 function options(arr,n=0){return arr.map((a,k)=>'<option value="'+k+'" '+(k===n?'selected':'')+'>'+escapeText(a)+'</option>').join('')}
+function storeBadge(p){
+ return p.verified?'<span title="Verified by a ShopEase administrator" style="display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:700;color:#075d45;background:#d8f8ea;border-radius:20px;padding:4px 9px;vertical-align:middle">✓ Verified seller</span>':''
+}
 function visitStore(i){
  const p=products[i]
  const items=products.filter(x=>x.active&&x.vendor===p.vendor)
  popup(p.seller,`<section style="text-align:left;overflow-wrap:anywhere">
  ${p.banner?`<img alt="" src="/store-art/${p.vendor}/banner" style="width:100%;height:155px;object-fit:cover;border-radius:18px">`:''}
- <div class="row">${p.logo?`<img alt="" src="/store-art/${p.vendor}/logo" width="64" height="64" style="object-fit:cover;border-radius:50%">`:''}<h3>${escapeText(p.seller)}</h3></div>
+ <div class="row">${p.logo?`<img alt="" src="/store-art/${p.vendor}/logo" width="64" height="64" style="object-fit:cover;border-radius:50%">`:''}<h3>${escapeText(p.seller)} ${storeBadge(p)}</h3></div>
  <p>${escapeText(p.bio)}</p><button class="pill" onclick="openMessages(${p.vendor})">Message seller</button>
  <h3>Shop all · ${items.length}</h3>
  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:10px">${items.map(x=>`<button class="panelBox" onclick="details(${x.i})">${art(x.i)}<b>${escapeText(x.name)}</b><br>${money(x.price)}</button>`).join('')}</div></section>`,'wide')
@@ -339,7 +342,7 @@ function details(i){
  let p=products[i];if(!p.active)return;state.recent=[i,...state.recent.filter(x=>x!==i)].slice(0,6);save();personal()
  const related=featured.filter(x=>x.type===p.type&&x.i!==i).slice(0,4).map(x=>x.i)
  popup(p.name,`<div class="productView"><section><button id="gallery" aria-label="Switch product photo" onclick="swapPhoto(${i})">${art(i)}</button><div class="row thumbs" style="flex-wrap:wrap">${galleryImages(i).map((photo,j)=>`<button aria-label="Photo ${j+1}" onclick="swapPhoto(${i},${j})">${photo}</button>`).join('')}</div></section>
- <section><div class="eyebrow">${p.type}</div><h3>${p.desc}</h3><p>Sold by <b>${escapeText(p.seller||'ShopEase')}</b>${p.bio?'<br><small>'+escapeText(p.bio)+'</small>':''}</p>${p.vendor?`<div class="row"><button class="secondary" onclick="visitStore(${i})">Visit store</button><button class="secondary" onclick="openMessages(${p.vendor})">Message seller</button></div>`:''}<div class="price">${money(p.price)} ${discounts[i]?'<small>'+discounts[i]+'% off</small>':''}</div><p>${specs[i]} · ${stock(i)} left</p>
+ <section><div class="eyebrow">${p.type}</div><h3>${p.desc}</h3><p>Sold by <b>${escapeText(p.seller||'ShopEase')}</b> ${storeBadge(p)}${p.bio?'<br><small>'+escapeText(p.bio)+'</small>':''}</p>${p.vendor?`<div class="row"><button class="secondary" onclick="visitStore(${i})">Visit store</button><button class="secondary" onclick="openMessages(${p.vendor})">Message seller</button></div>`:''}<div class="price">${money(p.price)} ${discounts[i]?'<small>'+discounts[i]+'% off</small>':''}</div><p>${specs[i]} · ${stock(i)} left</p>
  <div class="row"><div>Size<select id="sizeOpt">${options(sizes(i))}</select></div><div>Colour<select id="colourOpt" onchange="document.getElementById('gallery').classList.toggle('grey',!!this.selectedIndex)">${options(colours(i))}</select></div></div>
  <button class="pill" onclick="add(${i},this,$('sizeOpt').selectedIndex,$('colourOpt').selectedIndex,true)">Add to cart</button>
  <button class="secondary" onclick="toggleCompare(${i})">Compare products</button>
@@ -537,7 +540,7 @@ function applyStore(v,initial=false){
   if(!products[i]){
    products[i]={i,latest:true};featured.unshift(products[i]);specs[i]=row.description;tones[i]='Original'
   }
-  Object.assign(products[i],{seller:row.seller,bio:row.bio,vendor:row.vendor,logo:row.logo,banner:row.banner,extras:row.extras,name:row.name,desc:row.description,type:row.department,price:row.price,stock:row.stock,active:row.active,photo:row.photo,revision:row.revision})
+  Object.assign(products[i],{seller:row.seller,verified:row.verified,bio:row.bio,vendor:row.vendor,logo:row.logo,banner:row.banner,extras:row.extras,name:row.name,desc:row.description,type:row.department,price:row.price,stock:row.stock,active:row.active,photo:row.photo,revision:row.revision})
   basePrices[i]=row.price
   if(i===dealId)products[i].price=Math.round(row.price*.8)
  }
