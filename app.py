@@ -82,6 +82,15 @@ CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY,uid INTEGER REFERENCES use
 CREATE TABLE IF NOT EXISTS vendors(
     uid INTEGER PRIMARY KEY REFERENCES users, description TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'Pending' CHECK(status IN ('Pending','Approved','Suspended')));
+CREATE TABLE IF NOT EXISTS moderation(pid INTEGER PRIMARY KEY REFERENCES products,status TEXT,note TEXT);
+CREATE TABLE IF NOT EXISTS blocked(uid INTEGER PRIMARY KEY REFERENCES users,state TEXT);
+CREATE TABLE IF NOT EXISTS rates(uid INTEGER PRIMARY KEY REFERENCES vendors,percent INTEGER);
+CREATE TABLE IF NOT EXISTS offers(code TEXT PRIMARY KEY,percent INTEGER,enabled INTEGER);
+INSERT OR IGNORE INTO offers VALUES('SHIPFREE',0,1),('EASE10',10,1);
+CREATE TABLE IF NOT EXISTS factors(uid INTEGER PRIMARY KEY REFERENCES users,secret TEXT,active INTEGER,last INTEGER,recovery TEXT);
+CREATE TABLE IF NOT EXISTS security_events(id INTEGER PRIMARY KEY,uid INTEGER,event TEXT,device TEXT,created INTEGER,seen INTEGER DEFAULT 0);
+CREATE INDEX IF NOT EXISTS security_time ON security_events(uid,created);
+CREATE TABLE IF NOT EXISTS refund_jobs(ref TEXT PRIMARY KEY,oid TEXT,rid INTEGER,amount INTEGER,mode TEXT,state TEXT,provider TEXT,created INTEGER);
 CREATE TABLE IF NOT EXISTS verified_stores(
     uid INTEGER PRIMARY KEY REFERENCES vendors(uid), reviewer INTEGER NOT NULL REFERENCES users(id), created INTEGER NOT NULL);
 CREATE TRIGGER IF NOT EXISTS unverify_suspended AFTER UPDATE OF status ON vendors
@@ -169,6 +178,7 @@ def static_page(file="index.html"):
 @app.get("/photo/<int:pid>")
 def photo(pid):
     check(pid < 2**63)
+    check_photo_access(pid)
     row = one("SELECT image FROM products WHERE id=?", pid)
     check(row and row[0], "Missing image", 404)
     mime, data = row[0][5:].split(";base64,")
@@ -212,6 +222,188 @@ def derive(password, salt):
                           p=3, maxmem=67108864, dklen=64).hex()
 
 
+def security_event(uid,event):
+    device = digest((request.remote_addr or "")+"|"+request.headers.get("User-Agent",""))[:12]
+    if event=="Login":
+        if one("SELECT 1 FROM security_events WHERE uid=? AND event IN ('Login','New device or network')",uid) and not one(
+                "SELECT 1 FROM security_events WHERE uid=? AND device=? AND event IN ('Login','New device or network')",uid,device):
+            event="New device or network"
+    db().execute("INSERT INTO security_events(uid,event,device,created,seen) VALUES(?,?,?,?,?)",
+                 (uid,event,device,now(),int(event=="Login")))
+
+
+def accept_code(uid,factor,code):
+    import hmac
+    if not isinstance(code,str) or not code.isascii():
+        return False
+    if factor["active"] and factor["recovery"] and secrets.compare_digest(digest(code),factor["recovery"]):
+        return bool(db().execute("UPDATE factors SET recovery=NULL WHERE uid=? AND recovery=?",
+                                 (uid,factor["recovery"])).rowcount)
+    if not re.fullmatch("[0-9]{6}",code):
+        return False
+    # RFC 6238, SHA-1, six digits and a single adjacent step for clock skew.
+    for step in (now()//30000,now()//30000-1,now()//30000+1):
+        mac = hmac.digest(base64.b32decode(factor["secret"]),step.to_bytes(8,"big"),"sha1")
+        offset = mac[-1]&15
+        value = (int.from_bytes(mac[offset:offset+4],"big")&0x7fffffff)%1000000
+        if secrets.compare_digest(code,f"{value:06}"):
+            return bool(db().execute("UPDATE factors SET last=? WHERE uid=? AND secret=? AND last<?",
+                                     (step,uid,factor["secret"],step)).rowcount)
+    return False
+
+
+def configure_factor(user,b,old):
+    uid=user["id"]
+    check(one("SELECT count(*) FROM security_events WHERE uid=? AND created>? AND event='Failed security change'",
+              uid,now()-300000)[0]<5,"Too many attempts. Wait 5 minutes.",429)
+    salt,expected=user["pass"].split(":")
+    if not secrets.compare_digest(derive(text(b.get("password"),160),salt),expected):
+        security_event(uid,"Failed security change")
+        raise Invalid("Incorrect password.",403)
+    with transaction() as conn:
+        factor=one("SELECT * FROM factors WHERE uid=?",uid)
+        if b.get("action")=="start":
+            check(not factor or not factor["active"],"Already enabled.")
+            secret=base64.b32encode(secrets.token_bytes(20)).decode()
+            conn.execute("INSERT OR REPLACE INTO factors VALUES(?,?,0,-1,NULL)",(uid,secret))
+            return {"secret":secret,"challenge":digest(secret)}
+        action=b.get("action")
+        check(factor and action==("disable" if factor["active"] else "enable"),"Refresh security settings.")
+        if action=="enable":
+            check(secrets.compare_digest(digest(factor["secret"]),str(b.get("challenge",""))),"Restart authenticator setup.")
+        if accept_code(uid,factor,b.get("code")):
+            recovery=None
+            if action=="enable":
+                recovery=secrets.token_hex(16)
+                conn.execute("UPDATE factors SET active=1,recovery=? WHERE uid=?",(digest(recovery),uid))
+            else:
+                conn.execute("DELETE FROM factors WHERE uid=?",(uid,))
+            conn.execute("DELETE FROM sessions WHERE uid=? AND hash<>?",(uid,old))
+            record(uid,"Authenticator "+action+"d","Admin")
+            return {"recovery":recovery}
+    security_event(uid,"Failed security change")
+    raise Invalid("Wrong or already used code. Try the next code.",403)
+
+
+def controls(op,b,user,old):
+    uid=user["id"]
+    if op=="factor":
+        return configure_factor(user,b,old)
+    with transaction() as conn:
+        if op=="acknowledge":
+            check(integer(b.get("through")))
+            conn.execute("UPDATE security_events SET seen=1 WHERE id<=?",(b["through"],))
+        elif op=="access":
+            who,state=b.get("uid"),b.get("state")
+            check(integer(who) and state in ("Active","Suspended","Banned"))
+            check(one("SELECT id FROM users WHERE id=? AND role='customer'",who),"Customer missing.",404)
+            if state=="Active":
+                conn.execute("DELETE FROM blocked WHERE uid=?",(who,))
+            else:
+                conn.execute("INSERT OR REPLACE INTO blocked VALUES(?,?)",(who,state))
+                conn.execute("DELETE FROM sessions WHERE uid=?",(who,))
+            record(uid,"Customer access "+state,who)
+        elif op=="rate":
+            who,rate=b.get("uid"),b.get("rate")
+            check(integer(who) and integer(rate,100) and one("SELECT uid FROM vendors WHERE uid=?",who))
+            conn.execute("INSERT OR REPLACE INTO rates VALUES(?,?)",(who,rate))
+            record(uid,"Commission "+str(rate)+"%",who)
+        elif op=="offer":
+            code=text(b.get("code"),24).upper()
+            percent=b.get("percent")
+            check(re.fullmatch("[A-Z0-9_-]{3,24}",code) and type(b.get("enabled")) is bool,
+                  "Use 3–24 letters, numbers, hyphens or underscores.")
+            check(integer(percent,0 if code=="SHIPFREE" else 99,0 if code=="SHIPFREE" else 1),"Use 1–99% or SHIPFREE for delivery.")
+            conn.execute("INSERT OR REPLACE INTO offers VALUES(?,?,?)",(code,percent,b["enabled"]))
+            record(uid,"Coupon "+("enabled" if b["enabled"] else "disabled"),code)
+        elif op=="publication":
+            pid,status=b.get("pid"),b.get("status")
+            check(integer(pid) and integer(b.get("revision")) and status in ("Approved","Rejected"))
+            note=text(b.get("note"),240) if status=="Rejected" else ""
+            check(conn.execute("""UPDATE products SET revision=revision+1 WHERE id=? AND revision=?
+                  AND vendor IS NOT NULL AND id IN (SELECT pid FROM moderation WHERE status='Pending')""",
+                  (pid,b["revision"])).rowcount,"Listing changed. Refresh and review again.",409)
+            conn.execute("UPDATE moderation SET status=?,note=? WHERE pid=?",(status,note,pid))
+            record(uid,"Listing "+status,pid)
+    return {"ok":True}
+
+
+def add_admin_data(data,uid):
+    data.update(offers=rows("SELECT * FROM offers ORDER BY code"),
+                factors=bool(one("SELECT uid FROM factors WHERE uid=? AND active=1",uid)),
+                events=rows("""SELECT e.*,u.name,u.role FROM security_events e JOIN users u ON e.uid=u.id
+                              ORDER BY e.seen,e.id DESC LIMIT 150"""),
+                jobs=rows("SELECT * FROM refund_jobs ORDER BY created DESC"),
+                automatic=auto_refunds())
+    for customer in data["customers"]:
+        blocked=one("SELECT state FROM blocked WHERE uid=?",customer["id"])
+        customer["access"]=blocked[0] if blocked else "Active"
+    totals={}
+    for order in data["orders"]:
+        if order["payment"] not in ("Paid","Collected") or order["status"]=="Cancelled":
+            continue
+        for line in order.get("lines",[]):
+            seller=line.get("sellerId")
+            if seller:
+                totals[seller]=totals.get(seller,0)+line.get("commission",0)
+    for vendor in data["vendors"]:
+        vendor["commission"]=totals.get(vendor["uid"],0)
+
+
+def auto_refunds():
+    return bool(gateway and os.getenv("AUTO_REFUNDS")=="YES")
+
+
+def refund_request(oid,rid=None):
+    if not auto_refunds():
+        return
+    ref="return-"+str(rid) if rid else "cancel-"+oid
+    with transaction() as conn:
+        order=one("SELECT * FROM orders WHERE id=?",oid)
+        if not order or json.loads(order["details"]).get("method")!="Paystack "+gateway:
+            return
+        if rid:
+            item=one("SELECT amount FROM returns WHERE id=? AND oid=? AND status='Received'",rid,oid)
+            if not item or order["payment"] not in ("Paid","Test paid"):
+                return
+            amount=item[0]
+        else:
+            if order["status"]!="Cancelled" or order["payment"] not in ("Refund due","Test cancelled"):
+                return
+            amount=order["amount"]
+        if amount<=0 or not conn.execute("INSERT OR IGNORE INTO refund_jobs VALUES(?,?,?,?,?,?,?,?)",
+                (ref,oid,rid,amount,gateway,"Submitting","",now())).rowcount:
+            return
+    try:
+        result=paystack("refund",{"transaction":oid,"amount":amount*100,"currency":"NGN","reference":ref})
+        check(result.get("id"),"Missing refund identifier.")
+        with transaction() as conn:
+            conn.execute("UPDATE refund_jobs SET state='Pending',provider=? WHERE ref=?",(str(result["id"]),ref))
+            if not rid:
+                conn.execute("UPDATE orders SET payment='Refund pending' WHERE id=?",(oid,))
+            else:
+                conn.execute("UPDATE returns SET note='Refund submitted to Paystack' WHERE id=?",(rid,))
+    except Invalid:
+        db().execute("UPDATE refund_jobs SET state='Check provider' WHERE ref=?",(ref,))
+
+
+def check_refund(ref,actor):
+    job=one("SELECT * FROM refund_jobs WHERE ref=?",ref)
+    check(job and gateway and job["mode"]==gateway and job["provider"].isdigit(),"Check this refund in Paystack.")
+    result=paystack("refund/"+job["provider"])
+    check(str(result.get("id"))==job["provider"] and result.get("amount")==job["amount"]*100 and
+          result.get("currency")=="NGN","Refund mismatch. Review Paystack.",409)
+    state=text(result.get("status"),50)
+    with transaction() as conn:
+        conn.execute("UPDATE refund_jobs SET state=? WHERE ref=?",(state,ref))
+        if state=="processed":
+            if job["rid"]:
+                conn.execute("UPDATE returns SET status='Refunded',note='Processed by Paystack' WHERE id=? AND status='Received'",(job["rid"],))
+            else:
+                conn.execute("UPDATE orders SET payment='Refunded' WHERE id=? AND status='Cancelled'",(job["oid"],))
+        record(actor,"Refund status "+state,ref)
+
+
 def authenticate(op, b, role, cookie, old):
     global minute
     sid = ""
@@ -243,13 +435,25 @@ def authenticate(op, b, role, cookie, old):
             row = one("SELECT * FROM users WHERE email=?", email)
             salt, expected = (row["pass"] if row else "dummy:").split(":")
             actual = derive(password,salt)
-            check(row and row["role"]==role and secrets.compare_digest(actual,expected),
-                  "Incorrect login details.",401)
+            if not (row and row["role"]==role and secrets.compare_digest(actual,expected)):
+                if row and row["role"]==role:
+                    security_event(row["id"],"Failed login")
+                raise Invalid("Incorrect login details.",401)
             uid = row["id"]
         sid = secrets.token_hex(32)
     with transaction() as conn:
         conn.execute("DELETE FROM sessions WHERE hash=? OR expires<?",(old,now()))
         if sid:
+            check(not one("SELECT uid FROM blocked WHERE uid=?",uid),"Access restricted. Contact ShopEase.",403)
+            if role=="admin":
+                factor=one("SELECT * FROM factors WHERE uid=? AND active=1",uid)
+                if factor:
+                    check(one("SELECT count(*) FROM security_events WHERE uid=? AND event='Failed second factor' AND created>?",uid,now()-300000)[0]<5,
+                          "Too many attempts. Wait 5 minutes.",429)
+                    if not accept_code(uid,factor,b.get("code")):
+                        security_event(uid,"Failed second factor")
+                        return jsonify(error="Enter a fresh authenticator or recovery code."),403
+            security_event(uid,"Login")
             conn.execute("INSERT INTO sessions VALUES(?,?,?)",(digest(sid),uid,now()+43200000))
     if sid:
         record(uid,"Registered account" if op=="register" else "Signed in",role)
@@ -269,13 +473,17 @@ def orders(uid=None):
     for row in rows(sql,*([uid] if uid else [])):
         row.pop("requestId")
         row.update(json.loads(row.pop("details")))
+        if uid is not None:
+            for line in row.get("lines",[]):
+                for key_name in ("sellerId","commission","rate"):
+                    line.pop(key_name,None)
         row["date"] = datetime.fromtimestamp(row["created"]/1000).strftime("%d/%m/%Y")
         result.append(row)
     return result
 
 
 # Retain product IDs for saved carts and historical orders, even for hidden stores.
-VISIBLE = "active=1 AND (vendor IS NULL OR vendor IN (SELECT uid FROM vendors WHERE status='Approved'))"
+VISIBLE = "active=1 AND id NOT IN (SELECT pid FROM moderation WHERE status!='Approved') AND (vendor IS NULL OR vendor IN (SELECT uid FROM vendors WHERE status='Approved'))"
 
 
 EXPRESS_FEE = max(0, int(os.getenv("EXPRESS_FEE","1500")))
@@ -299,18 +507,26 @@ def dashboard(admin,user):
         FROM products ORDER BY id"""))
     fields = "r.*" if admin else "r.pid,r.stars,r.body AS text"
     data["reviews"] = rows(f"SELECT {fields},u.name FROM reviews r JOIN users u ON r.uid=u.id ORDER BY r.created DESC")
+    data["coupons"]=rows("SELECT code,percent FROM offers WHERE enabled=1 ORDER BY code")
     if admin:
+        for item in data["products"]:
+            review=one("SELECT status,note FROM moderation WHERE pid=?",item["id"])
+            item["publication"]=review[0] if review else "Approved"
         data["returns"] = return_list()
         data["activity"] = rows("""SELECT a.*,u.role,u.name FROM activity a LEFT JOIN users u
             ON a.actor=u.id ORDER BY a.id DESC LIMIT 500""")
-        data["vendors"] = rows("""SELECT v.*,u.name,u.email,u.created,
+        data["vendors"] = rows("""SELECT v.*,u.name,u.email,u.created,coalesce((SELECT percent FROM rates WHERE uid=v.uid),0) AS rate,
             EXISTS(SELECT 1 FROM verified_stores WHERE uid=v.uid) AS verified,
             (SELECT count(*) FROM products WHERE vendor=v.uid) AS listings
             FROM vendors v JOIN users u ON u.id=v.uid ORDER BY v.status='Pending' DESC,u.created DESC""")
         data["reports"] = rows("""SELECT r.*,u.name,u.email FROM reports r JOIN users u
                                 ON r.uid=u.id ORDER BY r.status='Resolved',r.id DESC""")
         data.update(orders=orders(),customers=rows("SELECT id,name,email,created FROM users WHERE role='customer' ORDER BY created DESC"))
+        add_admin_data(data,user["id"])
     else:
+        for item in data["products"]:
+            if item["vendor"] and not item["active"]:
+                item.update(name="Unavailable",description="",price=0,stock=0,photo=0,extras=0)
         data["returns"] = return_list(user["id"]) if user else []
         data["user"] = None if not user else dict(email=user["email"],name=user["name"],
             profile=json.loads(user["profile"]),orders=orders(user["id"]))
@@ -369,7 +585,9 @@ def reserve(uid,b,online):
             return prior
         bag,region,coupon = b.get("bag"),b.get("region"),b.get("coupon")
         validate_bag(bag)
-        check(0<len(bag)<200 and integer(region,len(fees)-1) and coupon in ("","EASE10","SHIPFREE"))
+        check(0<len(bag)<200 and integer(region,len(fees)-1) and isinstance(coupon,str))
+        offer=one("SELECT percent FROM offers WHERE code=? AND enabled=1",coupon) if coupon else None
+        check(not coupon or offer,"Coupon unavailable. Refresh checkout.",409)
         lines,cost,deal = [],0,daily()
         for k,n in bag.items():
             i,s,c = (list(map(int,k.split(".")))+[0,0])[:3]
@@ -384,7 +602,17 @@ def reserve(uid,b,online):
             conn.execute("UPDATE products SET stock=stock-?,revision=revision+1 WHERE id=?",(n,i))
         delivery = b.get("delivery","Standard")
         shipping = shipping_quote(region,coupon,delivery)
-        saving = (cost+5)//10 if coupon=="EASE10" else 0
+        saving = (cost*offer[0]+50)//100 if offer else 0
+        start=0
+        for line in lines:
+            end=start+line["price"]*line["n"]
+            seller=one("SELECT vendor FROM products WHERE id=?",line["i"])[0]
+            if seller:
+                rate=one("SELECT percent FROM rates WHERE uid=?",seller)
+                net=end-start-(end*saving//cost-start*saving//cost)
+                pct=rate[0] if rate else 0
+                line.update(sellerId=seller,rate=pct,commission=(net*pct+50)//100)
+            start=end
         amount = cost+shipping-saving
         check(b.get("amount")==amount,"Price changed. Confirm the new total.",409)
         oid = "SE-"+str(uuid.uuid4())
@@ -437,7 +665,8 @@ class NoRedirect(HTTPRedirectHandler):
 
 def paystack(endpoint,payload=None):
     check(gateway,"Paystack is not configured.",503)
-    req = Request("https://api.paystack.co/transaction/"+endpoint,
+    path=endpoint if endpoint=="refund" or endpoint.startswith("refund/") else "transaction/"+endpoint
+    req = Request("https://api.paystack.co/"+path,
                   data=json.dumps(payload).encode() if payload else None,
                   headers={"Authorization":"Bearer "+key,"Content-Type":"application/json"})
     try:
@@ -528,6 +757,18 @@ def record(actor,action,subject):
                  (now(),actor,action,str(subject)))
 
 
+def check_photo_access(pid):
+    item=one("SELECT vendor FROM products WHERE id=?",pid)
+    if not item or item[0] is None or one("SELECT id FROM products WHERE id=? AND "+VISIBLE,pid):
+        return
+    for cookie,role in (("shopAdmin","admin"),("shopVendor","vendor")):
+        user=one("""SELECT u.id FROM sessions s JOIN users u ON u.id=s.uid
+                    WHERE s.hash=? AND s.expires>? AND u.role=?""",digest(request.cookies.get(cookie,"")),now(),role)
+        if user and (role=="admin" or user[0]==item[0]):
+            return
+    raise Invalid("Photo unavailable.",404)
+
+
 def photo_response(value):
     check(value,"Photo unavailable",404)
     mime, data = value[5:].split(";base64,")
@@ -537,6 +778,7 @@ def photo_response(value):
 @app.get("/gallery/<int:pid>/<int:slot>")
 def gallery_photo(pid,slot):
     check(integer(pid) and integer(slot,4,1))
+    check_photo_access(pid)
     row = one("SELECT image FROM gallery WHERE pid=? AND slot=?",pid,slot)
     return photo_response(row and row[0])
 
@@ -620,6 +862,7 @@ def decide_return(uid,b):
         check(row and status in transitions.get(row["status"],[]),"Refresh the return status.",409)
         note = text(b.get("note"),300)
         if status=="Refunded":
+            check(not one("SELECT 1 FROM refund_jobs WHERE rid=?",rid),"Use the Paystack refund status check.",409)
             check(b.get("confirmed") is True,"Confirm the external refund first.")
         conn.execute("UPDATE returns SET status=?,note=? WHERE id=?",(status,note,rid))
         record(uid,"Return "+status,rid)
@@ -636,6 +879,7 @@ def save_listing(b,actor,vendor=None):
     if extras is not None:
         check(isinstance(extras,list) and len(extras)<=4 and all(x and image(x,1400000) for x in extras),
               "Choose up to 4 extra photos, 1 MB each.")
+    prior=one("SELECT * FROM products WHERE id=?",b["id"]) if integer(b.get("id")) else None
     product(b,vendor)
     pid = b.get("id")
     if pid is None:
@@ -643,6 +887,11 @@ def save_listing(b,actor,vendor=None):
     if extras is not None:
         db().execute("DELETE FROM gallery WHERE pid=?",(pid,))
         db().executemany("INSERT INTO gallery VALUES(?,?,?)",[(pid,n,x) for n,x in enumerate(extras,1)])
+    if vendor:
+        changed=not prior or b.get("image") or extras is not None or any(
+            b.get(k)!=prior[k] for k in ("price","name","description","department"))
+        if changed or one("SELECT pid FROM moderation WHERE pid=? AND status='Rejected'",pid):
+            db().execute("INSERT OR REPLACE INTO moderation VALUES(?,'Pending','')",(pid,))
     record(actor,"Created product" if b.get("id") is None else "Edited product",pid)
 
 
@@ -675,6 +924,11 @@ def vendor_dashboard(user):
         return {"vendor":vendor}
     items = rows("""SELECT id,name,description,department,price,stock,active,revision,(SELECT count(*) FROM gallery WHERE pid=products.id) AS extras
                     FROM products WHERE vendor=? ORDER BY id DESC""",uid)
+    rate=one("SELECT percent FROM rates WHERE uid=?",uid)
+    vendor["rate"]=rate[0] if rate else 0
+    for item in items:
+        review=one("SELECT status,note FROM moderation WHERE pid=?",item["id"])
+        item.update(publication=review[0] if review else "Approved",note=review[1] if review else "")
     owned = {p["id"] for p in items}
     sales = []
     if owned:
@@ -682,7 +936,7 @@ def vendor_dashboard(user):
             for line in json.loads(order["details"]).get("lines",[]):
                 if line["i"] in owned:
                     sales.append(dict(id=order["id"],pid=line["i"],created=order["created"],status=order["status"],
-                                      payment=order["payment"],item=line["name"],variant=line.get("variant",""),
+                                      payment=order["payment"],commission=line.get("commission",0),item=line["name"],variant=line.get("variant",""),
                                       quantity=line["n"],gross=line["price"]*line["n"]))
     # Never expose customer contact details or private report text to sellers.
     issues = rows("""SELECT r.item,r.reason,r.status,r.created FROM reports r
@@ -739,9 +993,15 @@ def api(op):
     check(user,"Sign in to continue.",401)
     if op=="verify":
         return verify(text(b.get("id"),80),user,admin)
+    if admin and op=="alerts":
+        return {"count":one("SELECT count(*) FROM security_events WHERE seen=0")[0]}
     if admin and op=="dashboard":
         return dashboard(True,user)
-    if admin and op=="product":
+    if admin and op in ("access","offer","publication","rate","factor","acknowledge"):
+        return controls(op,b,user,old)
+    if admin and op=="refund-status":
+        check_refund(text(b.get("ref"),100),user["id"])
+    elif admin and op=="product":
         with transaction():
             save_listing(b,user["id"])
     elif not admin and op=="chat":
@@ -750,6 +1010,8 @@ def api(op):
         request_return(user["id"],b)
     elif admin and op=="return-status":
         decide_return(user["id"],b)
+        if b["status"]=="Received":
+            refund_request(one("SELECT oid FROM returns WHERE id=?",b["id"])[0],b["id"])
     elif admin and op=="return-photo":
         check(integer(b.get("id")))
         row = one("SELECT proof FROM returns WHERE id=?",b["id"])
@@ -787,6 +1049,7 @@ def api(op):
     elif not admin and op=="cancel":
         cancel_order(text(b.get("id"),80),user["id"])
         record(user["id"],"Cancelled order",b["id"])
+        refund_request(b["id"])
     elif not admin and op=="order":
         return checkout(user,b)
     else:
