@@ -261,8 +261,16 @@ def orders(uid=None):
 VISIBLE = "active=1 AND (vendor IS NULL OR vendor IN (SELECT uid FROM vendors WHERE status='Approved'))"
 
 
+EXPRESS_FEE = max(0, int(os.getenv("EXPRESS_FEE","1500")))
+
+
+def shipping_quote(region, coupon, delivery):
+    check(delivery in ("Standard","Express"), "Choose a delivery option.")
+    return (0 if coupon=="SHIPFREE" else fees[region]) + (EXPRESS_FEE if delivery=="Express" else 0)
+
+
 def dashboard(admin,user):
-    data = dict(gateway=gateway,deal=daily(),products=rows(
+    data = dict(expressFee=EXPRESS_FEE,gateway=gateway,deal=daily(),products=rows(
         f"""SELECT id,name,description,department,price,stock,
         {"active" if admin else VISIBLE} AS active,revision,length(image)>0 AS photo,
         (SELECT name FROM users WHERE id=products.vendor) AS seller,
@@ -348,13 +356,14 @@ def reserve(uid,b,online):
             cost += price*n
             lines.append(dict(i=i,n=n,name=item["name"],variant=variant,price=price))
             conn.execute("UPDATE products SET stock=stock-?,revision=revision+1 WHERE id=?",(n,i))
-        shipping = 0 if coupon=="SHIPFREE" else fees[region]
+        delivery = b.get("delivery","Standard")
+        shipping = shipping_quote(region,coupon,delivery)
         saving = (cost+5)//10 if coupon=="EASE10" else 0
         amount = cost+shipping-saving
         check(b.get("amount")==amount,"Price changed. Confirm the new total.",409)
         oid = "SE-"+str(uuid.uuid4())
         details = dict(customer=text(b.get("customer"),65),address=text(b.get("address"),180),
-                       region=region,state=regions[region],lines=lines,cost=cost,shipping=shipping,
+                       delivery=delivery,region=region,state=regions[region],lines=lines,cost=cost,shipping=shipping,
                        saving=saving,coupon=coupon,method="Paystack "+gateway if online else "Pay on delivery",
                        list=", ".join(f"{x['name']} ({x['variant']}) x {x['n']}" for x in lines))
         conn.execute("INSERT INTO orders VALUES(?,?,?,?,?,?,?,?)",
@@ -367,6 +376,17 @@ def restore(order,status):
     db().execute("UPDATE orders SET status=? WHERE id=?",(status,order["id"]))
     for line in json.loads(order["details"])["lines"]:
         db().execute("UPDATE products SET stock=stock+?,revision=revision+1 WHERE id=?",(line["n"],line["i"]))
+
+
+def cancel_order(oid, uid):
+    with transaction() as conn:
+        order = one("SELECT * FROM orders WHERE id=? AND uid=?",oid,uid)
+        check(order,"Order not found.",404)
+        check(order["status"] in ("Placed","Packed") and order["payment"] in ("Due","Paid","Test paid"),
+              "This order is no longer eligible for cancellation.",409)
+        restore(order,"Cancelled")
+        payment = {"Due":"Cancelled","Paid":"Refund due","Test paid":"Test cancelled"}[order["payment"]]
+        conn.execute("UPDATE orders SET payment=? WHERE id=?",(payment,oid))
 
 
 def advance(b):
@@ -566,6 +586,8 @@ def api(op):
         db().execute("""INSERT INTO reviews(uid,pid,stars,body,created) VALUES(?,?,?,?,?)
             ON CONFLICT(uid,pid) DO UPDATE SET stars=excluded.stars,body=excluded.body,created=excluded.created""",
             (user["id"],b["pid"],b["stars"],text(b.get("text"),300),now()))
+    elif not admin and op=="cancel":
+        cancel_order(text(b.get("id"),80),user["id"])
     elif not admin and op=="order":
         return checkout(user,b)
     else:
