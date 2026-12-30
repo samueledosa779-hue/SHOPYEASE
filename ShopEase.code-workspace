@@ -23,7 +23,7 @@
         "name": "Check backend",
         "type": "node",
         "request": "launch",
-        "program": "${workspaceFolder}/check.cjs",
+        "program": "${workspaceFolder}/tests/api-tests.cjs",
         "cwd": "${workspaceFolder}",
         "console": "integratedTerminal"
       },
@@ -31,7 +31,7 @@
         "name": "Check interface logic",
         "type": "node",
         "request": "launch",
-        "program": "${workspaceFolder}/ui-check.cjs",
+        "program": "${workspaceFolder}/tests/ui-tests.cjs",
         "cwd": "${workspaceFolder}",
         "console": "integratedTerminal"
       }

@@ -498,8 +498,8 @@ function dailyTick(now=Date.now()){
  $('clock').innerHTML=parts.map((value,i)=>'<span>'+value+'<small>'+['HRS','MIN','SEC'][i]+'</small></span>').join(':')
 }
 function openDaily(){resetShop();$('daily').scrollIntoView({block:'center'})}
-// The backend serves the shop at / or /index.html. Static previews use source/.
-const preview=/\/source\/(index\.html)?$/.test(location.pathname)||location.hostname?.endsWith('.github.io')||location.port==='5500'||location.protocol==='file:'
+// The backend serves the shop at / or /index.html. Static previews use frontend/.
+const preview=/\/(?:frontend|source)\/(index\.html)?$/.test(location.pathname)||location.hostname?.endsWith('.github.io')||location.port==='5500'||location.protocol==='file:'
 let serverReady=false,mode='',syncChain=Promise.resolve(),lastSaved='',requestId='',busy=false
 async function api(op,body={}){
  if(preview)throw Error('This action needs the ShopEase server.')

@@ -1,10 +1,10 @@
 from waitress import create_server
-import app
+from backend import app
 import sys
 import tempfile
 from pathlib import Path
 
-# Isolated HTTP fixture for check.cjs. Never contact a payment provider.
+# Isolated HTTP fixture for api-tests.cjs. Never contact a payment provider.
 def simulated(endpoint,payload=None):
     if payload:
         return dict(reference=payload["reference"],authorization_url="https://checkout.paystack.com/test")
