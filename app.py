@@ -40,7 +40,7 @@ if secure and os.getenv("ENABLE_LIVE") == "YES" and key.startswith("sk_live_"):
     gateway = "live"
 
 app = Flask(__name__, static_folder=None)
-app.config.update(MAX_CONTENT_LENGTH=1600000, DATA=Path(os.getenv("SHOP_DATA") or ROOT / "data"))
+app.config.update(MAX_CONTENT_LENGTH=7300000, DATA=Path(os.getenv("SHOP_DATA") or ROOT / "data"))
 setup = secrets.token_hex(32)
 attempts = Counter()
 lock = threading.Lock()
@@ -82,6 +82,15 @@ CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY,uid INTEGER REFERENCES use
 CREATE TABLE IF NOT EXISTS vendors(
     uid INTEGER PRIMARY KEY REFERENCES users, description TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'Pending' CHECK(status IN ('Pending','Approved','Suspended')));
+CREATE TABLE IF NOT EXISTS activity(id INTEGER PRIMARY KEY,created INTEGER,actor INTEGER,action TEXT,subject TEXT);
+CREATE TABLE IF NOT EXISTS gallery(pid INTEGER REFERENCES products,slot INTEGER,image TEXT,PRIMARY KEY(pid,slot));
+CREATE TABLE IF NOT EXISTS branding(uid INTEGER PRIMARY KEY REFERENCES vendors,logo TEXT,banner TEXT);
+CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY,customer INTEGER REFERENCES users,vendor INTEGER REFERENCES vendors,
+    sender INTEGER REFERENCES users,body TEXT,created INTEGER);
+CREATE INDEX IF NOT EXISTS conversation ON messages(customer,vendor,id);
+CREATE INDEX IF NOT EXISTS inbox ON messages(vendor,id);
+CREATE TABLE IF NOT EXISTS returns(id INTEGER PRIMARY KEY,oid TEXT REFERENCES orders,line INTEGER,item TEXT,
+    reason TEXT,proof TEXT,amount INTEGER,status TEXT DEFAULT 'Requested',note TEXT DEFAULT '',created INTEGER,UNIQUE(oid,line));
 CREATE TABLE IF NOT EXISTS reports(
     id INTEGER PRIMARY KEY, uid INTEGER NOT NULL REFERENCES users,
     pid INTEGER NOT NULL REFERENCES products, item TEXT NOT NULL, oid TEXT REFERENCES orders,
@@ -146,7 +155,7 @@ def headers(response):
 def static_page(file="index.html"):
     if file in ("admin","vendor"):
         file = "admin.html"
-    check(file in ("index.html","admin.html","shop.js","admin.js","admin.css")
+    check(file in ("index.html","admin.html","shop.js","admin.js","admin.css","messages.js")
           or re.fullmatch(r"[a-zA-Z]+\.png", file), "Not found", 404)
     return send_from_directory(ROOT / "source", file)
 
@@ -236,6 +245,8 @@ def authenticate(op, b, role, cookie, old):
         conn.execute("DELETE FROM sessions WHERE hash=? OR expires<?",(old,now()))
         if sid:
             conn.execute("INSERT INTO sessions VALUES(?,?,?)",(digest(sid),uid,now()+43200000))
+    if sid:
+        record(uid,"Registered account" if op=="register" else "Signed in",role)
     response = jsonify(ok=True)
     response.set_cookie(cookie,sid,max_age=43200 if sid else 0,httponly=True,secure=secure,samesite="Lax")
     return response
@@ -272,13 +283,19 @@ def shipping_quote(region, coupon, delivery):
 def dashboard(admin,user):
     data = dict(expressFee=EXPRESS_FEE,gateway=gateway,deal=daily(),products=rows(
         f"""SELECT id,name,description,department,price,stock,
-        {"active" if admin else VISIBLE} AS active,revision,length(image)>0 AS photo,
+        {"active" if admin else VISIBLE} AS active,revision,length(image)>0 AS photo, vendor,
+        (SELECT count(*) FROM gallery WHERE pid=products.id) AS extras,
+        coalesce((SELECT length(logo)>0 FROM branding WHERE uid=products.vendor),0) AS logo,
+        coalesce((SELECT length(banner)>0 FROM branding WHERE uid=products.vendor),0) AS banner,
         (SELECT name FROM users WHERE id=products.vendor) AS seller,
         (SELECT description FROM vendors WHERE uid=products.vendor) AS bio
         FROM products ORDER BY id"""))
     fields = "r.*" if admin else "r.pid,r.stars,r.body AS text"
     data["reviews"] = rows(f"SELECT {fields},u.name FROM reviews r JOIN users u ON r.uid=u.id ORDER BY r.created DESC")
     if admin:
+        data["returns"] = return_list()
+        data["activity"] = rows("""SELECT a.*,u.role,u.name FROM activity a LEFT JOIN users u
+            ON a.actor=u.id ORDER BY a.id DESC LIMIT 500""")
         data["vendors"] = rows("""SELECT v.*,u.name,u.email,u.created,
             (SELECT count(*) FROM products WHERE vendor=v.uid) AS listings
             FROM vendors v JOIN users u ON u.id=v.uid ORDER BY v.status='Pending' DESC,u.created DESC""")
@@ -286,6 +303,7 @@ def dashboard(admin,user):
                                 ON r.uid=u.id ORDER BY r.status='Resolved',r.id DESC""")
         data.update(orders=orders(),customers=rows("SELECT id,name,email,created FROM users WHERE role='customer' ORDER BY created DESC"))
     else:
+        data["returns"] = return_list(user["id"]) if user else []
         data["user"] = None if not user else dict(email=user["email"],name=user["name"],
             profile=json.loads(user["profile"]),orders=orders(user["id"]))
     return data
@@ -369,6 +387,7 @@ def reserve(uid,b,online):
         conn.execute("INSERT INTO orders VALUES(?,?,?,?,?,?,?,?)",
                      (oid,uid,now(),"Awaiting payment" if online else "Placed","Pending" if online else "Due",
                       amount,json.dumps(details),rid))
+        record(uid,"Placed order",oid)
         return one("SELECT * FROM orders WHERE id=?",oid)
 
 
@@ -492,7 +511,131 @@ def submit_report(b, uid):
             return {"id": duplicate["id"]}
         row = conn.execute("""INSERT INTO reports(uid,pid,item,oid,reason,body,created)
                             VALUES(?,?,?,?,?,?,?)""",(uid,pid,item,oid,reason,body,now()))
+        record(uid,"Reported item",row.lastrowid)
         return {"id":row.lastrowid}
+
+
+def record(actor,action,subject):
+    db().execute("INSERT INTO activity(created,actor,action,subject) VALUES(?,?,?,?)",
+                 (now(),actor,action,str(subject)))
+
+
+def photo_response(value):
+    check(value,"Photo unavailable",404)
+    mime, data = value[5:].split(";base64,")
+    return Response(base64.b64decode(data),mimetype=mime)
+
+
+@app.get("/gallery/<int:pid>/<int:slot>")
+def gallery_photo(pid,slot):
+    check(integer(pid) and integer(slot,4,1))
+    row = one("SELECT image FROM gallery WHERE pid=? AND slot=?",pid,slot)
+    return photo_response(row and row[0])
+
+
+@app.get("/store-art/<int:uid>/<kind>")
+def store_art(uid,kind):
+    check(integer(uid) and kind in ("logo","banner"))
+    row = one("""SELECT logo,banner FROM branding JOIN vendors USING(uid)
+                 WHERE uid=? AND status='Approved'""",uid)
+    return photo_response(row and row[kind])
+
+
+def change_store(uid,b):
+    name,description = text(b.get("name"),45),text(b.get("description"),240)
+    logo,banner = b.get("logo",""),b.get("banner","")
+    check(image(logo,1400000) and image(banner,1400000),"Use images of up to 1 MB each.")
+    db().execute("UPDATE users SET name=? WHERE id=?",(name,uid))
+    db().execute("UPDATE vendors SET description=? WHERE uid=?",(description,uid))
+    db().execute("""INSERT INTO branding VALUES(?,?,?) ON CONFLICT(uid) DO UPDATE SET
+        logo=coalesce(nullif(excluded.logo,''),logo),banner=coalesce(nullif(excluded.banner,''),banner)""",
+        (uid,logo,banner))
+    record(uid,"Edited storefront",uid)
+
+
+def conversation(user,b):
+    uid = user["id"]
+    seller = user["role"]=="vendor"
+    peer = b.get("peer")
+    if peer is None:
+        field,other = ("vendor","customer") if seller else ("customer","vendor")
+        return {"threads":rows(f"""SELECT u.name,u.id,m.body,m.created FROM messages m
+            JOIN users u ON u.id=m.{other} WHERE m.id IN
+            (SELECT max(id) FROM messages WHERE {field}=? GROUP BY {other}) ORDER BY m.id DESC""",uid)}
+    check(integer(peer))
+    customer,vendor = (peer,uid) if seller else (uid,peer)
+    check(one("SELECT uid FROM vendors WHERE uid=? AND status='Approved'",vendor),"Store unavailable.",403)
+    if seller:
+        check(one("SELECT 1 FROM messages WHERE customer=? AND vendor=?",customer,vendor),"Unknown chat.",404)
+    if "body" in b:
+        body = text(b["body"],1000)
+        check(one("SELECT count(*) FROM messages WHERE sender=? AND created>?",uid,now()-60000)[0]<40,
+              "Please wait before sending more messages.",429)
+        db().execute("INSERT INTO messages(customer,vendor,sender,body,created) VALUES(?,?,?,?,?)",
+                     (customer,vendor,uid,body,now()))
+    before = b.get("before",2**53-1)
+    check(integer(before))
+    history = rows("""SELECT id,sender=? AS mine,body,created FROM messages
+        WHERE customer=? AND vendor=? AND id<? ORDER BY id DESC LIMIT 100""",uid,customer,vendor,before)
+    return {"messages":history[::-1],"name":one("SELECT name FROM users WHERE id=?",peer)[0]}
+
+
+def request_return(uid,b):
+    oid,idx = text(b.get("oid"),80),b.get("line")
+    proof = b.get("proof","")
+    check(image(proof,1400000),"Choose a photo up to 1 MB.")
+    with transaction() as conn:
+        order = one("SELECT details FROM orders WHERE uid=? AND id=? AND status='Delivered'",uid,oid)
+        check(order,"Only delivered orders can be returned.",409)
+        info = json.loads(order[0])
+        lines = info["lines"]
+        check(integer(idx,len(lines)-1))
+        line = lines[idx]
+        # Allocate order discounts across lines without losing a naira to rounding.
+        cost,discount = info["cost"],info.get("saving",0)
+        start = sum(x["price"]*x["n"] for x in lines[:idx])
+        end = start+line["price"]*line["n"]
+        amount = end-start-(end*discount//cost-start*discount//cost)
+        item = f"{line['name']} {line.get('variant','')} × {line['n']}"
+        result = conn.execute("""INSERT OR IGNORE INTO returns(oid,line,item,reason,proof,amount,created)
+            VALUES(?,?,?,?,?,?,?)""",(oid,idx,item,text(b.get("reason"),800),proof,amount,now()))
+        check(result.rowcount,"Return already requested.",409)
+        record(uid,"Requested return",result.lastrowid)
+
+
+def decide_return(uid,b):
+    rid,status = b.get("id"),b.get("status")
+    check(integer(rid))
+    with transaction() as conn:
+        row = one("SELECT * FROM returns WHERE id=?",rid)
+        transitions = {"Requested":["Approved","Declined"],"Approved":["Received"],"Received":["Refunded"]}
+        check(row and status in transitions.get(row["status"],[]),"Refresh the return status.",409)
+        note = text(b.get("note"),300)
+        if status=="Refunded":
+            check(b.get("confirmed") is True,"Confirm the external refund first.")
+        conn.execute("UPDATE returns SET status=?,note=? WHERE id=?",(status,note,rid))
+        record(uid,"Return "+status,rid)
+
+
+def return_list(uid=None):
+    return rows("""SELECT r.id,r.oid,r.line,r.item,r.reason,length(r.proof)>0 AS photo,
+        r.amount,r.status,r.note,r.created FROM returns r JOIN orders o ON o.id=r.oid
+        WHERE (? IS NULL OR o.uid=?) ORDER BY r.id DESC""",uid,uid)
+
+
+def save_listing(b,actor,vendor=None):
+    extras = b.get("extras")
+    if extras is not None:
+        check(isinstance(extras,list) and len(extras)<=4 and all(x and image(x,1400000) for x in extras),
+              "Choose up to 4 extra photos, 1 MB each.")
+    product(b,vendor)
+    pid = b.get("id")
+    if pid is None:
+        pid = one("SELECT last_insert_rowid()")[0]
+    if extras is not None:
+        db().execute("DELETE FROM gallery WHERE pid=?",(pid,))
+        db().executemany("INSERT INTO gallery VALUES(?,?,?)",[(pid,n,x) for n,x in enumerate(extras,1)])
+    record(actor,"Created product" if b.get("id") is None else "Edited product",pid)
 
 
 def vendor_dashboard(user):
@@ -501,7 +644,7 @@ def vendor_dashboard(user):
     vendor["name"] = user["name"]
     if vendor["status"] != "Approved":
         return {"vendor":vendor}
-    items = rows("""SELECT id,name,description,department,price,stock,active,revision
+    items = rows("""SELECT id,name,description,department,price,stock,active,revision,(SELECT count(*) FROM gallery WHERE pid=products.id) AS extras
                     FROM products WHERE vendor=? ORDER BY id DESC""",uid)
     owned = {p["id"] for p in items}
     sales = []
@@ -532,11 +675,17 @@ def vendor_api(op):
     check(user,"Sign in to continue.",401)
     if op=="dashboard":
         return vendor_dashboard(user)
-    check(op=="product","Not found",404)
+    if op=="chat":
+        check(one("SELECT uid FROM vendors WHERE uid=? AND status='Approved'",user["id"]),"Store unavailable.",403)
+        return conversation(user,b)
+    check(op in ("product","storefront"),"Not found",404)
     with transaction():
         check(one("SELECT uid FROM vendors WHERE uid=? AND status='Approved'",user["id"]),
               "Your store needs approval before you can sell.",403)
-        product(b,user["id"])
+        if op=="storefront":
+            change_store(user["id"],b)
+        else:
+            save_listing(b,user["id"],user["id"])
     return {"ok":True}
 
 
@@ -562,23 +711,39 @@ def api(op):
     if admin and op=="dashboard":
         return dashboard(True,user)
     if admin and op=="product":
-        product(b)
+        with transaction():
+            save_listing(b,user["id"])
+    elif not admin and op=="chat":
+        return conversation(user,b)
+    elif not admin and op=="return":
+        request_return(user["id"],b)
+    elif admin and op=="return-status":
+        decide_return(user["id"],b)
+    elif admin and op=="return-photo":
+        check(integer(b.get("id")))
+        row = one("SELECT proof FROM returns WHERE id=?",b["id"])
+        check(row and row[0],"No photo.",404)
+        return {"photo":row[0]}
     elif admin and op=="vendor-status":
         check(integer(b.get("uid")) and b.get("status") in ("Approved","Suspended"))
         updated = db().execute("UPDATE vendors SET status=? WHERE uid=? AND status=?",
                                (b["status"],b["uid"],text(b.get("previous"),20)))
         check(updated.rowcount,"Store changed. Refresh the dashboard.",409)
+        record(user["id"],"Store "+b["status"],b["uid"])
     elif not admin and op=="report":
         return submit_report(b,user["id"])
     elif admin and op=="report-status":
         check(integer(b.get("id")) and b.get("status") in ("Open","In review","Resolved"))
         result = db().execute("UPDATE reports SET status=? WHERE id=?",(b["status"],b["id"]))
         check(result.rowcount,"Report unavailable.",404)
+        record(user["id"],"Report "+b["status"],b["id"])
     elif admin and op=="moderate":
         check(integer(b.get("id")))
         db().execute("DELETE FROM reviews WHERE id=?",(b["id"],))
+        record(user["id"],"Removed review",b["id"])
     elif admin and op=="advance":
         advance(b)
+        record(user["id"],"Order "+b["to"],b["id"])
     elif not admin and op=="profile":
         profile(b,user)
     elif not admin and op=="review":
@@ -588,6 +753,7 @@ def api(op):
             (user["id"],b["pid"],b["stars"],text(b.get("text"),300),now()))
     elif not admin and op=="cancel":
         cancel_order(text(b.get("id"),80),user["id"])
+        record(user["id"],"Cancelled order",b["id"])
     elif not admin and op=="order":
         return checkout(user,b)
     else:
