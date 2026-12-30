@@ -16,11 +16,7 @@ additions.forEach(([name,desc,price],j)=>products.push({name,desc,price,type:dep
 const arrivals=[["Noir Shades","Black frame sunglasses",12500,"Sunglasses"],["Field Cap","Green baseball cap",7200,"Caps"],["Coast Denim","Light wash jeans",23500,"Jeans"],["Heritage Belt","Tan leather belt",11500,"Belts"],["Bordeaux Boot","Burgundy ankle boots",39500,"Boots"],["Toast Duo","Two-slice toaster",26000,"Toasters"],["Terra Vase","Terracotta flower vase",12500,"Vases"],["Forest Mug","Ceramic coffee mug",4500,"Mugs"],["Blend Max","Countertop blender",43000,"Blenders"],["Blue Skillet","Nonstick frying pan",16000,"Cookware"],["Blush Air","Pink hair dryer",29000,"Hair dryers"],["Peach Gloss","Peach nail polish",3500,"Nail polish"],["Bamboo Brush","Wooden hairbrush",5500,"Hairbrushes"],["Lavender Soft","Hand cream",4200,"Hand creams"],["Golden Compact","Pocket makeup mirror",7900,"Mirrors"],["Match One","Classic football",14500,"Footballs","soccer ball"],["Ace Strike","Tennis racket",27500,"Tennis rackets"],["Trail Guard","Cycling helmet",25000,"Helmets","bicycle bike"],["Ring Pro","Boxing gloves",21000,"Boxing gloves"],["Sprint Rope","Skipping rope",6300,"Skipping ropes","jump rope"],["Nova X","Green smartphone",215000,"Phones","mobile phone android"],["Airbook 14","14-inch laptop",490000,"Laptops","computer notebook"],["Pods Lite","Wireless earbuds",22500,"Earbuds","earphones"],["Arcade Pad","Game controller",32000,"Controllers","gaming gamepad"],["Glide Mouse","Wireless mouse",10500,"Computer mice","computer mouse"]]
 arrivals.forEach(([name,desc,price,group,aliases=''],j)=>products.push({name,desc,price,i:24+j,type:departments[Math.floor(j/5)],keywords:group+' '+aliases,latest:true}))
 const featured=[44,8,24,12,32,0,39,16,34,20,26,9,45,13,30,1,36,17,41,21,46,10,28,14,33,2,38,18,40,22,25,11,29,15,35,3,42,19,47,23,27,4,31,5,37,6,43,7,48].map(i=>products[i])
-const money=n=>'₦'+n.toLocaleString('en-US'),art=(i,size='')=>products[i]?.photo?'<span class="art '+size+'" style="background-image:url(/photo/'+i+'?v='+products[i].revision+');background-size:contain;background-position:center"></span>':studioPhoto(i,size)
-function studioPhoto(i,size){
- const j=i%25, sheet=i<25?'A':'B'
- return `<span class="art studio ${size}" style="background-image:url(studio${sheet}.png);background-size:500% 500%;background-position:${j%5*25}% ${Math.floor(j/5)*25}%"></span>`
-}
+const money=n=>'₦'+n.toLocaleString('en-US'),art=(i,size='')=>products[i]?.photo?'<span class="art '+size+'" style="background-image:url(/photo/'+i+'?v='+products[i].revision+');background-size:contain;background-position:center"></span>':i>=24?'<span class="art more fresh item'+(i-24)+' '+size+'"></span>':i>=8?'<span class="art more cell'+(i-8)+' '+size+'"></span>':'<span class="art a'+i%4+' '+(i>=4?'alt ':'')+size+'"></span>'
 let state={bag:{},likes:[],orders:[],name:''},category='All',favorites=false,timer,slide=0
 
 const modal=$('modal')
@@ -40,7 +36,7 @@ $('hero').innerHTML=(slide===0?'<div class="scene"></div>':'<div class="display"
 }
 function card({i,name,desc,price}){
 const d=discounts[i],liked=state.likes.includes(i)
-return `<article><button class="photo" aria-label="View ${name}" onclick="details(${i})">${art(i)}${d?'<span class="badge">−'+d+'%</span>':''}</button><button class="fav round ${liked?'active':''}" aria-label="${liked?'Unsave':'Save'} ${name}" aria-pressed="${liked}" data-fav="${i}" onclick="like(${i},this)">${icon('heart')}</button><div class="info"><button onclick="details(${i})">${name}</button><small>${desc}</small><button class="rating" onclick="details(${i})">${rating(i)}</button><div class="price">${money(price)} ${d?'<del>'+money(Math.round(price/(1-d/100)))+'</del>':''}</div><button class="buy" onclick="add(${i},this)">${icon('bag')} Add to cart</button></div></article>`
+return `<article><button class="photo" aria-label="View ${name}" onclick="details(${i})">${art(i)}${alternate(i)}${d?'<span class="badge">−'+d+'%</span>':''}</button><button class="fav round ${liked?'active':''}" aria-label="${liked?'Unsave':'Save'} ${name}" aria-pressed="${liked}" data-fav="${i}" onclick="like(${i},this)">${icon('heart')}</button><div class="info"><button onclick="details(${i})">${name}</button><small>${desc}</small><button class="rating" onclick="details(${i})">${rating(i)}</button><div class="price">${money(price)} ${d?'<del>'+money(Math.round(price/(1-d/100)))+'</del>':''}</div><button class="buy" onclick="add(${i},this)">${icon('bag')} Add to cart</button></div></article>`
 }
 function rotateBest(n){let ids=picks.filter(i=>products[i].active);offset=(offset+n+ids.length)%(ids.length||1);$('best').innerHTML=Array.from({length:Math.min(4,ids.length)},(_,j)=>card(products[ids[(offset+j)%ids.length]])).join('')}
 function browse(c,group=null){$('suggestions').hidden=true;closeCategories();sub=group;category=c;favorites=false;$('query').value='';$('sort').selectedIndex=0;show();$('catalog').scrollIntoView()}
@@ -281,7 +277,7 @@ const tones='Ivory,Silver,Orange,Sage,Black,Black,Black,Charcoal,Forest,Tan,Oran
 function sizes(i){if(i>=49)return ["Standard"];return [8,28].includes(i)?['EU 39','EU 40','EU 41','EU 42','EU 43']:i===26?['28','30','32','34','36']:[10,27,41].includes(i)?['S','M','L','XL']:['Standard']}
 function colours(i){if(i>=49)return ["Original"];return [8,9,10,11,15,23,25,28,31,34,44,48].includes(i)?[tones[i],'Graphite']:[tones[i]]}
 function variant(l){return [sizes(l.i)[l.s],colours(l.i)[l.c]].join(' · ')}
-function alternate(i){return art(i,'altshot')}
+function alternate(i){if(products[i].photo)return art(i,'altshot');return '<span class="art altshot '+(i<24?'setA':'setB')+'" style="background-position:'+(i<24?i%5:(i-24)%5)*25+'% '+Math.floor((i<24?i:i-24)/5)*25+'%"></span>'}
 function rating(i){
  const r=state.reviews[i]||[]
  if(!r.length)return '☆ Rate item'
@@ -298,7 +294,7 @@ function options(arr,n=0){return arr.map((a,k)=>'<option value="'+k+'" '+(k===n?
 function details(i){
  let p=products[i];if(!p.active)return;state.recent=[i,...state.recent.filter(x=>x!==i)].slice(0,6);save();personal()
  const related=featured.filter(x=>x.type===p.type&&x.i!==i).slice(0,4).map(x=>x.i)
- popup(p.name,`<div class="productView"><section><button id="gallery" aria-label="Toggle zoom" onclick="swapPhoto(${i})">${art(i)}</button><div class="row thumbs"><button aria-label="Main photo" onclick="swapPhoto(${i},0)">${art(i)}</button><button aria-label="Zoom photo" onclick="swapPhoto(${i},1)">${alternate(i)}</button></div></section>
+ popup(p.name,`<div class="productView"><section><button id="gallery" aria-label="Switch product photo" onclick="swapPhoto(${i})">${art(i)}</button><div class="row thumbs"><button aria-label="Main photo" onclick="swapPhoto(${i},0)">${art(i)}</button><button aria-label="Alternate photo" onclick="swapPhoto(${i},1)">${alternate(i)}</button></div></section>
  <section><div class="eyebrow">${p.type}</div><h3>${p.desc}</h3><p>Sold by <b>${escapeText(p.seller||'ShopEase')}</b>${p.bio?'<br><small>'+escapeText(p.bio)+'</small>':''}</p><div class="price">${money(p.price)} ${discounts[i]?'<small>'+discounts[i]+'% off</small>':''}</div><p>${specs[i]} · ${stock(i)} left</p>
  <div class="row"><div>Size<select id="sizeOpt">${options(sizes(i))}</select></div><div>Colour<select id="colourOpt" onchange="document.getElementById('gallery').classList.toggle('grey',!!this.selectedIndex)">${options(colours(i))}</select></div></div>
  <button class="pill" onclick="add(${i},this,$('sizeOpt').selectedIndex,$('colourOpt').selectedIndex,true)">Add to cart</button>
