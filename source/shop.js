@@ -16,7 +16,11 @@ additions.forEach(([name,desc,price],j)=>products.push({name,desc,price,type:dep
 const arrivals=[["Noir Shades","Black frame sunglasses",12500,"Sunglasses"],["Field Cap","Green baseball cap",7200,"Caps"],["Coast Denim","Light wash jeans",23500,"Jeans"],["Heritage Belt","Tan leather belt",11500,"Belts"],["Bordeaux Boot","Burgundy ankle boots",39500,"Boots"],["Toast Duo","Two-slice toaster",26000,"Toasters"],["Terra Vase","Terracotta flower vase",12500,"Vases"],["Forest Mug","Ceramic coffee mug",4500,"Mugs"],["Blend Max","Countertop blender",43000,"Blenders"],["Blue Skillet","Nonstick frying pan",16000,"Cookware"],["Blush Air","Pink hair dryer",29000,"Hair dryers"],["Peach Gloss","Peach nail polish",3500,"Nail polish"],["Bamboo Brush","Wooden hairbrush",5500,"Hairbrushes"],["Lavender Soft","Hand cream",4200,"Hand creams"],["Golden Compact","Pocket makeup mirror",7900,"Mirrors"],["Match One","Classic football",14500,"Footballs","soccer ball"],["Ace Strike","Tennis racket",27500,"Tennis rackets"],["Trail Guard","Cycling helmet",25000,"Helmets","bicycle bike"],["Ring Pro","Boxing gloves",21000,"Boxing gloves"],["Sprint Rope","Skipping rope",6300,"Skipping ropes","jump rope"],["Nova X","Green smartphone",215000,"Phones","mobile phone android"],["Airbook 14","14-inch laptop",490000,"Laptops","computer notebook"],["Pods Lite","Wireless earbuds",22500,"Earbuds","earphones"],["Arcade Pad","Game controller",32000,"Controllers","gaming gamepad"],["Glide Mouse","Wireless mouse",10500,"Computer mice","computer mouse"]]
 arrivals.forEach(([name,desc,price,group,aliases=''],j)=>products.push({name,desc,price,i:24+j,type:departments[Math.floor(j/5)],keywords:group+' '+aliases,latest:true}))
 const featured=[44,8,24,12,32,0,39,16,34,20,26,9,45,13,30,1,36,17,41,21,46,10,28,14,33,2,38,18,40,22,25,11,29,15,35,3,42,19,47,23,27,4,31,5,37,6,43,7,48].map(i=>products[i])
-const money=n=>'₦'+n.toLocaleString('en-US'),art=(i,size='')=>products[i]?.photo?'<span class="art '+size+'" style="background-image:url(/photo/'+i+'?v='+products[i].revision+');background-size:contain;background-position:center"></span>':i>=24?'<span class="art more fresh item'+(i-24)+' '+size+'"></span>':i>=8?'<span class="art more cell'+(i-8)+' '+size+'"></span>':'<span class="art a'+i%4+' '+(i>=4?'alt ':'')+size+'"></span>'
+const money=n=>'₦'+n.toLocaleString('en-US'),art=(i,size='')=>products[i]?.photo?'<span class="art '+size+'" style="background-image:url(/photo/'+i+'?v='+products[i].revision+');background-size:contain;background-position:center"></span>':studioPhoto(i,size)
+function studioPhoto(i,size){
+ const j=i%25, sheet=i<25?'A':'B'
+ return `<span class="art studio ${size}" style="background-image:url(studio${sheet}.png);background-size:500% 500%;background-position:${j%5*25}% ${Math.floor(j/5)*25}%"></span>`
+}
 let state={bag:{},likes:[],orders:[],name:''},category='All',favorites=false,timer,slide=0
 
 const modal=$('modal')
@@ -36,7 +40,7 @@ $('hero').innerHTML=(slide===0?'<div class="scene"></div>':'<div class="display"
 }
 function card({i,name,desc,price}){
 const d=discounts[i],liked=state.likes.includes(i)
-return `<article><button class="photo" aria-label="View ${name}" onclick="details(${i})">${art(i)}${alternate(i)}${d?'<span class="badge">−'+d+'%</span>':''}</button><button class="fav round ${liked?'active':''}" aria-label="${liked?'Unsave':'Save'} ${name}" aria-pressed="${liked}" data-fav="${i}" onclick="like(${i},this)">${icon('heart')}</button><div class="info"><button onclick="details(${i})">${name}</button><small>${desc}</small><button class="rating" onclick="details(${i})">${rating(i)}</button><div class="price">${money(price)} ${d?'<del>'+money(Math.round(price/(1-d/100)))+'</del>':''}</div><button class="buy" onclick="add(${i},this)">${icon('bag')} Add to cart</button></div></article>`
+return `<article><button class="photo" aria-label="View ${name}" onclick="details(${i})">${art(i)}${d?'<span class="badge">−'+d+'%</span>':''}</button><button class="fav round ${liked?'active':''}" aria-label="${liked?'Unsave':'Save'} ${name}" aria-pressed="${liked}" data-fav="${i}" onclick="like(${i},this)">${icon('heart')}</button><div class="info"><button onclick="details(${i})">${name}</button><small>${desc}</small><button class="rating" onclick="details(${i})">${rating(i)}</button><div class="price">${money(price)} ${d?'<del>'+money(Math.round(price/(1-d/100)))+'</del>':''}</div><button class="buy" onclick="add(${i},this)">${icon('bag')} Add to cart</button></div></article>`
 }
 function rotateBest(n){let ids=picks.filter(i=>products[i].active);offset=(offset+n+ids.length)%(ids.length||1);$('best').innerHTML=Array.from({length:Math.min(4,ids.length)},(_,j)=>card(products[ids[(offset+j)%ids.length]])).join('')}
 function browse(c,group=null){$('suggestions').hidden=true;closeCategories();sub=group;category=c;favorites=false;$('query').value='';$('sort').selectedIndex=0;show();$('catalog').scrollIntoView()}
@@ -277,8 +281,13 @@ const tones='Ivory,Silver,Orange,Sage,Black,Black,Black,Charcoal,Forest,Tan,Oran
 function sizes(i){if(i>=49)return ["Standard"];return [8,28].includes(i)?['EU 39','EU 40','EU 41','EU 42','EU 43']:i===26?['28','30','32','34','36']:[10,27,41].includes(i)?['S','M','L','XL']:['Standard']}
 function colours(i){if(i>=49)return ["Original"];return [8,9,10,11,15,23,25,28,31,34,44,48].includes(i)?[tones[i],'Graphite']:[tones[i]]}
 function variant(l){return [sizes(l.i)[l.s],colours(l.i)[l.c]].join(' · ')}
-function alternate(i){if(products[i].photo)return art(i,'altshot');return '<span class="art altshot '+(i<24?'setA':'setB')+'" style="background-position:'+(i<24?i%5:(i-24)%5)*25+'% '+Math.floor((i<24?i:i-24)/5)*25+'%"></span>'}
-function rating(i){const r=state.reviews[i]||[];return r.length?'★ '+(r.reduce((a,b)=>a+b.stars,0)/r.length).toFixed(1)+' ('+r.length+')':'☆ Write a review'}
+function alternate(i){return art(i,'altshot')}
+function rating(i){
+ const r=state.reviews[i]||[]
+ if(!r.length)return '☆ Rate item'
+ const avg=r.reduce((a,b)=>a+b.stars,0)/r.length
+ return '<span class="scoreFace">'+bagFace(Math.round(avg))+'</span> ★ '+avg.toFixed(1)+' ('+r.length+')'
+}
 function suggest(ids){return '<div class="rail">'+ids.filter(i=>products[i].active).map(i=>'<button onclick="details('+i+')">'+art(i)+products[i].name+'<small>'+money(products[i].price)+'</small></button>').join('')+'</div>'}
 function personal(){
  const rec=state.recent,interest=[...state.likes,...rec].map(i=>products[i].type)
@@ -289,17 +298,17 @@ function options(arr,n=0){return arr.map((a,k)=>'<option value="'+k+'" '+(k===n?
 function details(i){
  let p=products[i];if(!p.active)return;state.recent=[i,...state.recent.filter(x=>x!==i)].slice(0,6);save();personal()
  const related=featured.filter(x=>x.type===p.type&&x.i!==i).slice(0,4).map(x=>x.i)
- popup(p.name,`<div class="productView"><section><button id="gallery" aria-label="Switch product photo" onclick="swapPhoto(${i})">${art(i)}</button><div class="row thumbs"><button aria-label="Main photo" onclick="swapPhoto(${i},0)">${art(i)}</button><button aria-label="Alternate photo" onclick="swapPhoto(${i},1)">${alternate(i)}</button></div></section>
+ popup(p.name,`<div class="productView"><section><button id="gallery" aria-label="Toggle zoom" onclick="swapPhoto(${i})">${art(i)}</button><div class="row thumbs"><button aria-label="Main photo" onclick="swapPhoto(${i},0)">${art(i)}</button><button aria-label="Zoom photo" onclick="swapPhoto(${i},1)">${alternate(i)}</button></div></section>
  <section><div class="eyebrow">${p.type}</div><h3>${p.desc}</h3><p>Sold by <b>${escapeText(p.seller||'ShopEase')}</b>${p.bio?'<br><small>'+escapeText(p.bio)+'</small>':''}</p><div class="price">${money(p.price)} ${discounts[i]?'<small>'+discounts[i]+'% off</small>':''}</div><p>${specs[i]} · ${stock(i)} left</p>
  <div class="row"><div>Size<select id="sizeOpt">${options(sizes(i))}</select></div><div>Colour<select id="colourOpt" onchange="document.getElementById('gallery').classList.toggle('grey',!!this.selectedIndex)">${options(colours(i))}</select></div></div>
  <button class="pill" onclick="add(${i},this,$('sizeOpt').selectedIndex,$('colourOpt').selectedIndex,true)">Add to cart</button>
  <button class="secondary" onclick="toggleCompare(${i})">Compare products</button>
  <button class="secondary" onclick="reportItem(${i})">Report item</button></section></div>
- <h3>Customer reviews</h3><div id="feedback">${reviews(i)}</div><form class="review" onsubmit="writeReview(event,${i})"><select aria-label="Star rating" id="stars">${[5,4,3,2,1].map(n=>'<option value="'+n+'">'+n+' stars</option>').join('')}</select><input required maxlength="300" id="comment" aria-label="Review" placeholder="What did you think?"><button class="secondary">Post review</button></form>
+ <h3>Customer reviews</h3><div id="feedback">${reviews(i)}</div><form class="review" onsubmit="writeReview(event,${i})">${reviewPicker()}<input required maxlength="300" id="comment" aria-label="Review" placeholder="What did you think?"><button class="secondary">Post review</button></form>
  <h3>You may also like</h3>${suggest(related)}`,'wide')
 }
 function swapPhoto(i,n){let g=$('gallery');g.innerHTML=(n??!g.querySelector('.altshot'))?alternate(i):art(i)}
-function reviews(i){return (state.reviews[i]||[]).map(r=>'<p><b>'+escapeText(r.name)+' · '+'★'.repeat(r.stars)+'</b><br>'+escapeText(r.text)+'</p>').join('')||'<small>Be the first to review this product .</small>'}
+function reviews(i){return (state.reviews[i]||[]).map(r=>'<p><span class="scoreFace">'+bagFace(r.stars)+'</span><b>'+escapeText(r.name)+' · '+'★'.repeat(r.stars)+'</b><br>'+escapeText(r.text)+'</p>').join('')||'<small>Be the first to review this product .</small>'}
 
 function toggleCompare(i){
  if(!compareList.includes(i)){if(compareList.length===3){comparison();return}compareList.push(i)}
@@ -337,9 +346,10 @@ function mascot(happy){return '<div class="logo mood '+(happy?'happy':'sad')+'">
 const regions='Abia|Adamawa|Akwa Ibom|Anambra|Bauchi|Bayelsa|Benue|Borno|Cross River|Delta|Ebonyi|Edo|Ekiti|Enugu|FCT Abuja|Gombe|Imo|Jigawa|Kaduna|Kano|Katsina|Kebbi|Kogi|Kwara|Lagos|Nasarawa|Niger|Ogun|Ondo|Osun|Oyo|Plateau|Rivers|Sokoto|Taraba|Yobe|Zamfara'.split('|')
 const fees=regions.map(r=>r==='FCT Abuja'?1500:r==='Lagos'?2000:['Kaduna','Kogi','Nasarawa','Niger'].includes(r)?2300:['Adamawa','Borno','Yobe','Sokoto'].includes(r)?4000:3000)
 
-function bill(region,code){
- const cost=total(),shipping=code==='SHIPFREE'?0:fees[region],saving=code==='EASE10'?Math.round(cost/10):0
- return {cost,shipping,saving,amount:cost+shipping-saving}
+let expressFee=1500
+function bill(region,code,delivery='Standard'){
+ const cost=total(),shipping=(code==='SHIPFREE'?0:fees[region])+(delivery==='Express'?expressFee:0),saving=code==='EASE10'?Math.round(cost/10):0
+ return {cost,shipping,saving,delivery,amount:cost+shipping-saving}
 }
 function checkout(){
  if(!who)return profile();requestId=crypto.randomUUID();if(!lines().length)return cart()
@@ -350,7 +360,11 @@ function checkout(){
  Delivery state<select id="region" onchange="summary()">${options(regions,a.region)}</select>
  Delivery address<input id="address" required maxlength="180" value="${escapeText(a.text)}">
  <div><input type="checkbox" id="remember" checked> Save address to my profile</div>
- <p>Coupon<input id="coupon" placeholder="EASE10 or SHIPFREE" oninput="summary()" value="${coupon}"><small>EASE10 saves 10% · SHIPFREE removes delivery fees</small></p>
+ <p>Coupon<input id="coupon" placeholder="EASE10 or SHIPFREE" oninput="summary()" value="${coupon}"><small>EASE10 saves 10% · SHIPFREE waives standard delivery only</small></p>
+ <fieldset class="shippingPick"><legend>Delivery speed</legend>
+ <label><input type="radio" name="speed" checked onchange="summary()"> Standard · Scooter <b id="regularPrice"></b></label>
+ <label><input type="radio" name="speed" id="express" onchange="summary()"> Express · Truck <b>+${money(expressFee)}</b></label>
+ <small>Express adds priority handling to the standard delivery rate.</small></fieldset>
  Payment<select id="pay" onchange="summary()"><option>Pay on delivery</option>${mode?'<option>Paystack '+mode+'</option>':''}</select>
 
  <div id="summary"></div><button id="placeBtn" class="pill">Place order</button><small role="status" id="payInfo"></small></form>`)
@@ -361,7 +375,8 @@ function summary(){
  let code=$('coupon').value.trim().toUpperCase(),online=$('pay').selectedIndex===1
 
  coupon=['EASE10','SHIPFREE'].includes(code)?code:''
- let b=bill($('region').selectedIndex,coupon)
+ let b=bill($('region').selectedIndex,coupon,$('express').checked?'Express':'Standard')
+ $('regularPrice').textContent=money(coupon==='SHIPFREE'?0:fees[$('region').selectedIndex])
  $('summary').innerHTML=(code&&!coupon?'<p>Unknown coupon. Clear or correct it.</p>':'')+'<div class="line">Subtotal <b>'+money(b.cost)+'</b></div><div class="line">Discount <b>−'+money(b.saving)+'</b></div><div class="line">Delivery <b>'+money(b.shipping)+'</b></div><hr><div class="line">Total <b>'+money(b.amount)+'</b></div>'
  $('placeBtn').disabled=!!code&&!coupon
  $('placeBtn').textContent=online?'Continue to Paystack '+mode:'Place order'
@@ -456,6 +471,7 @@ function persist(){
  syncChain=syncChain.then(()=>api('profile',JSON.parse(snapshot))).catch(err=>{lastSaved='';$('storageWarning').hidden=false;$('storageWarning').textContent=err.message})
 }
 function applyStore(v,initial=false){
+ expressFee=v.expressFee??1500
  mode=v.gateway
  if(initial){
   who=v.user?.email||''
@@ -519,13 +535,15 @@ async function syncTracking(){
  const changed=v.products.some(p=>products[p.id]?.revision!==p.revision)
  applyStore(v);save();refreshStock()
  if(changed){currentDay=undefined;dailyTick();show()}
- if(modal.open&&modal.classList.contains('tracking'))orders()
+ if(modal.open&&modal.classList.contains('tracking')&&modal.dataset.snapshot!==orderSnapshot()){
+  const top=modal.scrollTop;orders();modal.scrollTop=top
+ }
  }catch{message('Could not refresh the store. Check your connection.')}
 }
 async function writeReview(e,i){
  e.preventDefault()
  if(!who)return profile()
- try{await api('review',{pid:i,stars:Number($('stars').value),text:$('comment').value});applyStore(await api('store'));details(i);show()}catch(err){alert(err.message)}
+ try{await api('review',{pid:i,stars:Number(e.target.elements.score.value),text:$('comment').value});applyStore(await api('store'));details(i);show()}catch(err){alert(err.message)}
 }
 async function auth(e,register){
  e.preventDefault()
@@ -539,7 +557,7 @@ async function place(e){
  if(busy)return
  const region=$('region').selectedIndex,address=$('address').value.trim(),customer=$('customer').value.trim()
  if(!customer||!address){$('payInfo').textContent='Enter your name and address.';return}
- const order={...bill(region,coupon),customer,address,region,coupon,bag:{...state.bag},online:$('pay').selectedIndex===1,requestId}
+ const order={...bill(region,coupon,$('express').checked?'Express':'Standard'),customer,address,region,coupon,bag:{...state.bag},online:$('pay').selectedIndex===1,requestId}
  if($('remember').checked)saveAddress({region,text:address})
  busy=true;$('placeBtn').disabled=true
  try{
@@ -555,7 +573,7 @@ async function complete(id){
  const o=state.orders.find(x=>x.id===id)
  if(!o||!['Placed','Packed','In transit','Delivered'].includes(o.status))return orders()
  state.bag={};coupon='';note('Order '+o.id+' confirmed');await syncChain;show();refreshStock()
- popup('Order confirmed','<div class="success">'+mascot(true)+'<h3>Thank you, '+escapeText(o.customer)+'!</h3><p>'+o.id+' · '+money(o.amount)+'</p><small>'+escapeText(o.method)+'</small><button class="pill" onclick="orders()">Track order</button></div>')
+ popup('Order confirmed','<div class="success">'+mascot(true)+'<h3>Thank you, '+escapeText(o.customer)+'!</h3><p>'+o.id+' · '+money(o.amount)+'</p><small>'+escapeText(o.method)+'</small>'+deliveryScene(o)+'<button class="pill" onclick="orders()">Track order</button></div>')
  if(!window.matchMedia('(prefers-reduced-motion: reduce)').matches)for(let k=0;k<38;k++){
  let c=document.createElement('i');c.className='confetti';c.style.setProperty('--dx',(Math.random()*480-240)+'px');c.style.background=['#fd7a99','#ffc450','#56e2b4','#8776ff'][k%4];c.style.animationDelay=Math.random()*.28+'s';modal.append(c);setTimeout(()=>c.remove(),2000)
  }
@@ -599,12 +617,57 @@ function reportItem(pid,k=-1,line=-1){
 function reportButtons(order,k){
  return (order.lines||[]).map((item,j)=>`<button class="secondary" onclick="reportItem(${Number(item.i)},${k},${j})">Report item · ${escapeText(item.name)} (${escapeText(item.variant)})</button>`).join('')
 }
+function bagFace(n){
+ const color=['','#ef5557','#cba43c','#ffda28','#75d581','#16b87b'][n]
+ const mouth=['','M21 39Q29 28 37 39','M23 37Q29 33 35 37','M24 36H34','M21 34Q29 44 37 34','M20 34Q29 50 38 34Z'][n]
+ const eyes=n===5?'<path d="M14 28q4-8 8 0m14 0q4-8 8 0"/>':'<path d="M18 24v3m22-3v3" stroke-width="4"/>'
+ return `<svg viewBox="0 0 58 56" aria-hidden="true" width="48" height="46"><g fill="none" stroke="#183a35" stroke-width="3" stroke-linecap="round"><path d="M18 18C16 -2 42 -2 40 18"/><path fill="${color}" stroke="none" d="M13 12H45Q50 12 51 18L55 45Q56 52 48 52H10Q2 52 3 45L7 18Q8 12 13 12"/><path d="M12 19h6" stroke="white" opacity=".55"/>${eyes}<path d="${mouth}" fill="${n===5?'#183a35':'none'}"/><path d="M12 33h4m26 0h4" stroke="#ffab9c" stroke-width="4"/></g></svg>`
+}
+function reviewPicker(){
+ return `<fieldset class="bagPick"><legend>How was this item?</legend><div>${['Bad','Poor','Okay','Good','Great'].map((label,i)=>`<label><input required type="radio" name="score" value="${i+1}" aria-label="${i+1} out of 5, ${label}"><span>${bagFace(i+1)}<b>${i+1} ★</b>${label}</span></label>`).join('')}</div></fieldset>`
+}
+const milestones=['Placed','Packed','In transit','Delivered']
+function vehicle(fast){
+ const wheels=[26,100].map(x=>`<g transform="translate(${x} 65)"><circle r="13" fill="#183a35"/><circle r="7" fill="#e2f5ec"/><path class="spin" d="M-6 0H6M0-6V6" stroke="#73948a" stroke-width="3"/></g>`).join('')
+ const driver=bagFace(5).replace('<svg ',fast?'<svg x="78" y="11" ':'<svg x="27" y="-2" ').replace('width="48" height="46"',fast?'width="32" height="31"':'width="46" height="44"')
+ return `<svg class="courier" viewBox="0 -4 128 86" aria-hidden="true"><ellipse cx="63" cy="77" rx="60" ry="4" fill="#173a3522"/>${wheels}<g class="ride">${fast?`<rect x="3" y="9" width="70" height="49" rx="6" fill="#6054db"/><path d="M76 16h29l16 27v17H76Z" fill="#382c99"/><path d="M80 20h22l11 21H80Z" fill="#ddfaff"/>${driver}<path stroke="white" stroke-width="3" d="M15 27H41M10 34H35M19 41H32"/><path fill="#ffe470" d="M49 17L35 36h11l-5 15 20-23H49l6-11Z"/><path stroke="#ffda28" stroke-width="5" d="M114 49h8"/>`:`<path stroke="#21483c" stroke-width="5" fill="none" d="M100 65L86 24H75M20 46V28"/><rect x="2" y="14" width="26" height="25" rx="4" fill="#f4aa46"/><path stroke="#fff1b7" stroke-width="6" d="M15 14v12"/><path d="M7 59Q8 33 53 42L65 58H77L85 29Q102 39 87 65H47L39 56Z" fill="#6855d9"/><path d="M82 58Q99 34 119 58Z" fill="#9586ff"/><path stroke="#183a35" stroke-width="7" stroke-linecap="round" d="M30 42H58M55 42L69 46 70 57H77"/><path stroke="#12835e" stroke-width="5" d="M61 25L69 30 80 23"/>${driver}<circle cx="90" cy="26" r="6" fill="#ffcb55"/>`}</g></svg>`
+}
+function deliveryScene(o){
+ const step=milestones.indexOf(o.status), fast=o.delivery==='Express'
+ if(step<0)return ''
+ const left=[12.5,37.5,62.5,87.5][step]
+ return `<div class="trip ${fast?'priority':''} ${step===3?'arrived':''}">
+ <div class="tripTitle"><b>${fast?'Express · Truck':'Standard · Scooter'}</b><strong>${escapeText(o.status)}</strong></div>
+ <div class="street" aria-hidden="true" style="--stop:${left}%">
+ <svg viewBox="0 0 400 100" preserveAspectRatio="none" width="100%" height="100%"><path d="M0 80L90 0M55 100L167 0M90 0L201 100M265 100L362 0M263 0L391 100M0 29H400" fill="none" stroke="#ffffff" stroke-width="7"/><path d="M210 -10Q175 40 233 110" stroke="#acdff3" stroke-width="19" fill="none"/><path d="M50 83H350" stroke="#fff" stroke-width="11" stroke-linecap="round"/></svg>
+ <div class="route"></div>${milestones.map((s,j)=>`<i class="${step>=j?'passed':''}" style="left:${12.5+25*j}%"></i>`).join('')}${vehicle(fast)}</div>
+ <div class="stops">${milestones.map((s,j)=>`<span ${step===j?'aria-current="step"':''}>${s}</span>`).join('')}</div></div>`
+}
+function orderSnapshot(){return JSON.stringify(state.orders.map(o=>[o.id,o.status,o.payment]))}
+async function cancelMine(id){
+ const order=state.orders.find(o=>o.id===id)
+ if(!order||busy||!confirm('Cancel this entire order? '+(order.payment==='Paid'?'ShopEase must process your refund manually.':'This cannot be undone.')))return
+ busy=true
+ try{
+  await api('cancel',{id})
+  applyStore(await api('store'));refreshStock();show();orders();message('Order cancelled')
+ }catch(err){alert(err.message)}finally{busy=false}
+}
 function orders(){
  if(!who)return profile()
- const stages=['Placed','Packed','In transit','Delivered']
- popup('My orders',state.orders.map((o,k)=>'<section class="panelBox"><b>'+escapeText(o.id)+' · '+money(o.amount)+'</b><p>'+escapeText(o.list)+'</p><small>'+o.date+' · '+escapeText(o.state)+' · '+escapeText(o.payment)+'</small>'+(stages.includes(o.status)?'<progress max="4" value="'+(1+stages.indexOf(o.status))+'"></progress>':'')+'<b>'+escapeText(o.status)+'</b>'+(o.status==='Awaiting payment'?'<button class="secondary" onclick="verifyPayment(state.orders['+k+'].id)">Check payment</button>':'')+reportButtons(o,k)+'</section>').join('')||'No orders yet.','tracking')
+ popup('My orders',state.orders.map((o,k)=>{
+  const cancellable=['Placed','Packed'].includes(o.status)&&['Due','Paid','Test paid'].includes(o.payment)
+  return `<section class="panelBox"><small>${escapeText(o.date)} · ${escapeText(o.state)} · #${escapeText(o.id.slice(-7))}</small>
+  <h3>${money(o.amount)} · ${escapeText(o.payment)}</h3><p>${escapeText(o.list)}</p>
+  ${deliveryScene(o)||'<b>'+escapeText(o.status)+'</b>'}
+  <p>${o.delivery==='Express'?'Express':'Standard'} delivery · ${money(o.shipping||0)}</p>
+  ${o.payment==='Refund due'?'<p>Cancelled. Your refund requires manual processing by ShopEase.</p>':''}
+  ${cancellable?`<button class="secondary cancelMine" onclick="cancelMine(state.orders[${k}].id)">Cancel order</button>`:''}
+  ${o.status==='Awaiting payment'?`<button class="secondary" onclick="verifyPayment(state.orders[${k}].id)">Check payment</button>`:''}
+  ${o.status==='Cancelled'||o.status==='Failed'?'':reportButtons(o,k)}</section>`
+ }).join('')||'No orders yet.','tracking')
+ modal.dataset.snapshot=orderSnapshot()
 }
-
 loadShop()
 
 ;(()=>{

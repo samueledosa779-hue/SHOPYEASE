@@ -28,7 +28,7 @@ function go(n,f=''){page=n;search='';filter=f;draw();window.scrollTo(0,0)}
 const badge=(s,w)=>'<span class="tag '+(w?'warn':'')+'">'+esc(s)+'</span>'
 const table=(heads,rows)=>'<div class="scroll"><table><thead><tr>'+heads.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'+(rows.length?'':'<p class="muted">No matching records yet.</p>')
 const valid=o=>!['Cancelled','Failed','Awaiting payment'].includes(o.status)
-const orderTable=orders=>table(['Order','Customer','Total','Payment','Status',''],orders.map(o=>['#'+o.id.slice(-7)+'<small>'+o.date+'</small>',esc(o.customer),money(o.amount),badge(o.payment,o.payment==='Due'||o.payment==='Pending'),badge(o.status,o.status==='Placed'),'<button onclick="inspect('+data.orders.indexOf(o)+')">View</button>']))
+const orderTable=orders=>table(['Order','Customer','Total','Payment','Status',''],orders.map(o=>['#'+o.id.slice(-7)+'<small>'+o.date+'</small>',esc(o.customer)+(o.delivery==='Express'?'<small>Express</small>':''),money(o.amount),badge(o.payment,['Due','Pending','Refund due'].includes(o.payment)),badge(o.status,o.status==='Placed'),'<button onclick="inspect('+data.orders.indexOf(o)+')">View</button>']))
 function draw(){
  if(selling)return drawVendor()
  $('tabs').innerHTML=tabs.map((t,i)=>'<button class="'+(page===i?'on':'')+'" onclick="go('+i+')">'+t+'</button>').join('')
@@ -79,9 +79,9 @@ async function change(op,b){try{await api(op,b);$('edit').close();await refresh(
 function removeReview(id){if(confirm('Remove this customer review?'))change('moderate',{id})}
 function inspect(i){
  const o=data.orders[i],next=({Placed:'Packed',Packed:'In transit','In transit':'Delivered'})[o.status]
- dialog('Order #'+o.id.slice(-7),`<p>${badge(o.status)} ${badge(o.payment)}</p><b>${esc(o.customer)}</b><p>${esc(o.address)}, ${esc(o.state)}</p><small>${esc(data.customers.find(c=>c.id===o.uid)?.email)} · ${o.date}</small>
+ dialog('Order #'+o.id.slice(-7),`${o.payment==='Refund due'?'<p><b>Manual refund required.</b> Check the payment provider before refunding.</p>':''}<p>${badge(o.status)} ${badge(o.payment)}</p><b>${esc(o.customer)}</b><p>${esc(o.address)}, ${esc(o.state)}</p><small>${esc(data.customers.find(c=>c.id===o.uid)?.email)} · ${o.date}</small>
  ${o.lines.map(l=>'<div class="row mini"><div>'+esc(l.name)+' × '+l.n+'<small>'+esc(l.variant)+'</small></div>'+money(l.price*l.n)+'</div>').join('')}
- <p>Shipping ${money(o.shipping)} · Discount ${money(o.saving)}</p><h2>${money(o.amount)}</h2>
+ <p>${esc(o.delivery||'Standard')} delivery · ${money(o.shipping)} · Discount ${money(o.saving)}</p><h2>${money(o.amount)}</h2>
  ${next?'<button class="primary" onclick="advance('+i+')">'+(next==='Delivered'&&o.payment==='Due'?'Confirm cash collected and delivered':'Mark as '+next)+'</button>':''}
  ${o.payment==='Due'&&['Placed','Packed'].includes(o.status)?'<button onclick="advance('+i+',true)">Cancel and restock</button>':''}
  ${o.status==='Awaiting payment'?'<button onclick="change(\'verify\',{id:data.orders['+i+'].id})">Check Paystack</button>':''}`)
