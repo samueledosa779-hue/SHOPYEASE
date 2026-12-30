@@ -393,9 +393,9 @@ function mascot(happy){return '<div class="logo mood '+(happy?'happy':'sad')+'">
 const regions='Abia|Adamawa|Akwa Ibom|Anambra|Bauchi|Bayelsa|Benue|Borno|Cross River|Delta|Ebonyi|Edo|Ekiti|Enugu|FCT Abuja|Gombe|Imo|Jigawa|Kaduna|Kano|Katsina|Kebbi|Kogi|Kwara|Lagos|Nasarawa|Niger|Ogun|Ondo|Osun|Oyo|Plateau|Rivers|Sokoto|Taraba|Yobe|Zamfara'.split('|')
 const fees=regions.map(r=>r==='FCT Abuja'?1500:r==='Lagos'?2000:['Kaduna','Kogi','Nasarawa','Niger'].includes(r)?2300:['Adamawa','Borno','Yobe','Sokoto'].includes(r)?4000:3000)
 
-let myReturns=[],expressFee=1500
+let myReturns=[],expressFee=1500,offers=[]
 function bill(region,code,delivery='Standard'){
- const cost=total(),shipping=(code==='SHIPFREE'?0:fees[region])+(delivery==='Express'?expressFee:0),saving=code==='EASE10'?Math.round(cost/10):0
+ const cost=total(),shipping=(code==='SHIPFREE'?0:fees[region])+(delivery==='Express'?expressFee:0),saving=Math.round(cost*(offers.find(x=>x.code===code)?.percent||0)/100)
  return {cost,shipping,saving,delivery,amount:cost+shipping-saving}
 }
 function checkout(){
@@ -407,7 +407,7 @@ function checkout(){
  Delivery state<select id="region" onchange="summary()">${options(regions,a.region)}</select>
  Delivery address<input id="address" required maxlength="180" value="${escapeText(a.text)}">
  <div><input type="checkbox" id="remember" checked> Save address to my profile</div>
- <p>Coupon<input id="coupon" placeholder="EASE10 or SHIPFREE" oninput="summary()" value="${coupon}"><small>EASE10 saves 10% · SHIPFREE waives standard delivery only</small></p>
+ <p>Coupon<input id="coupon" placeholder="Optional code" oninput="summary()" value="${escapeText(coupon)}"><small>${offers.map(x=>escapeText(x.code)+' · '+(x.percent?x.percent+'% off':'free standard delivery')).join(' / ')}</small></p>
  <fieldset class="shippingPick"><legend>Delivery speed</legend>
  <label><input type="radio" name="speed" checked onchange="summary()"> Standard · Scooter <b id="regularPrice"></b></label>
  <label><input type="radio" name="speed" id="express" onchange="summary()"> Express · Truck <b>+${money(expressFee)}</b></label>
@@ -421,7 +421,7 @@ function chooseAddress(i){let a=state.addresses[i];$('region').selectedIndex=a.r
 function summary(){
  let code=$('coupon').value.trim().toUpperCase(),online=$('pay').selectedIndex===1
 
- coupon=['EASE10','SHIPFREE'].includes(code)?code:''
+ coupon=offers.some(o=>o.code===code)?code:''
  let b=bill($('region').selectedIndex,coupon,$('express').checked?'Express':'Standard')
  $('regularPrice').textContent=money(coupon==='SHIPFREE'?0:fees[$('region').selectedIndex])
  $('summary').innerHTML=(code&&!coupon?'<p>Unknown coupon. Clear or correct it.</p>':'')+'<div class="line">Subtotal <b>'+money(b.cost)+'</b></div><div class="line">Discount <b>−'+money(b.saving)+'</b></div><div class="line">Delivery <b>'+money(b.shipping)+'</b></div><hr><div class="line">Total <b>'+money(b.amount)+'</b></div>'
@@ -518,6 +518,7 @@ function persist(){
  syncChain=syncChain.then(()=>api('profile',JSON.parse(snapshot))).catch(err=>{lastSaved='';$('storageWarning').hidden=false;$('storageWarning').textContent=err.message})
 }
 function applyStore(v,initial=false){
+ offers=v.coupons||[]
  expressFee=v.expressFee??1500
  myReturns=v.returns||[]
  mode=v.gateway
@@ -709,7 +710,7 @@ function orders(){
   <h3>${money(o.amount)} · ${escapeText(o.payment)}</h3><p>${escapeText(o.list)}</p>
   ${deliveryScene(o)||'<b>'+escapeText(o.status)+'</b>'}
   <p>${o.delivery==='Express'?'Express':'Standard'} delivery · ${money(o.shipping||0)}</p>
-  ${o.payment==='Refund due'?'<p>Cancelled. Your refund requires manual processing by ShopEase.</p>':''}
+  ${o.payment==='Refund due'?'<p>Cancelled. Contact ShopEase for your refund status.</p>':''}
   ${cancellable?`<button class="secondary cancelMine" onclick="cancelMine(state.orders[${k}].id)">Cancel order</button>`:''}
   ${o.status==='Awaiting payment'?`<button class="secondary" onclick="verifyPayment(state.orders[${k}].id)">Check payment</button>`:''}
   ${o.status==='Cancelled'||o.status==='Failed'?'':reportButtons(o,k)}${returnOptions(o,k)}</section>`

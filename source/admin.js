@@ -1,6 +1,6 @@
 const selling=location.pathname==='/vendor'
 const $=id=>document.getElementById(id),esc=x=>String(x??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),money=x=>'₦'+x.toLocaleString('en-NG')
-const tabs=['Overview','Orders','Products','Customers','Reviews','Reports','Vendors','Returns','Activity'],departments=['Fashion','Home','Beauty','Sports','Electronics']
+const tabs=['Overview','Orders','Products','Customers','Reviews','Reports','Vendors','Returns','Activity','Coupons','Commissions','Security','Refunds'],departments=['Fashion','Home','Beauty','Sports','Electronics']
 let data,page=0,code=location.hash.slice(1),search='',filter='',timer
 if(code)history.replaceState(null,'','/admin')
 async function api(op,body={}){
@@ -18,13 +18,13 @@ async function init(){
   if(!v.name)return vendorLogin()
  }
  if(v.name){$('exit').hidden=false;return refresh()}
- $('screen').innerHTML=`<section class="login"><div class="preview"></div><form onsubmit="sign(event,${v.setup})"><small>STORE MANAGEMENT</small><h1>${v.setup?'Create your admin account':'Welcome back'}</h1>${v.setup?'<label>Setup code<input type="password" id="code" required></label><small>Use the private setup link printed by the server.</small><label>Name<input id="name" required maxlength="45"></label>':''}<label>Email<input type="email" id="email" required autocomplete="username"></label><label>Password<input id="pw" type="password" minlength="8" required autocomplete="${v.setup?'new-password':'current-password'}"></label><p id="problem"></p><button class="primary">${v.setup?'Create administrator':'Sign in'}</button></form></section>`
+ $('screen').innerHTML=`<section class="login"><div class="preview"></div><form onsubmit="sign(event,${v.setup})"><small>STORE MANAGEMENT</small><h1>${v.setup?'Create your admin account':'Welcome back'}</h1>${v.setup?'<label>Setup code<input type="password" id="code" required></label><small>Use the private setup link printed by the server.</small><label>Name<input id="name" required maxlength="45"></label>':''}<label>Email<input type="email" id="email" required autocomplete="username"></label><label>Password<input id="pw" type="password" minlength="8" required autocomplete="${v.setup?'new-password':'current-password'}"></label>${v.setup?'':'<label>Authenticator or recovery code (if enabled)<input id="otp" autocomplete="one-time-code" maxlength="32"></label>'}<p id="problem"></p><button class="primary">${v.setup?'Create administrator':'Sign in'}</button></form></section>`
  if(v.setup)$('code').value=code
 }
-async function sign(e,first){e.preventDefault();try{await api(first?'register':'login',{email:$('email').value,password:$('pw').value,setup:$('code')?.value,name:$('name')?.value});location.reload()}catch(err){fail(err)}}
+async function sign(e,first){e.preventDefault();try{await api(first?'register':'login',{email:$('email').value,password:$('pw').value,code:$('otp')?.value.trim(),setup:$('code')?.value,name:$('name')?.value});location.reload()}catch(err){fail(err)}}
 async function logout(){await api('logout');location.reload()}
 async function refresh(){data=await api('dashboard');draw()}
-function go(n,f=''){page=n;search='';filter=f;draw();window.scrollTo(0,0)}
+function go(n,f=''){page=n;search='';filter=f;draw();window.scrollTo(0,0);if(!selling&&n===11)refresh().catch(fail)}
 const badge=(s,w)=>'<span class="tag '+(w?'warn':'')+'">'+esc(s)+'</span>'
 const table=(heads,rows)=>'<div class="scroll"><table><thead><tr>'+heads.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'+(rows.length?'':'<p class="muted">No matching records yet.</p>')
 const valid=o=>!['Cancelled','Failed','Awaiting payment'].includes(o.status)
@@ -32,7 +32,9 @@ const orderTable=orders=>table(['Order','Customer','Total','Payment','Status',''
 function draw(){
  if(selling)return drawVendor()
  $('tabs').innerHTML=tabs.map((t,i)=>'<button class="'+(page===i?'on':'')+'" onclick="go('+i+')">'+t+'</button>').join('')
- const {products,orders,customers,reviews}=data,low=products.filter(p=>p.active&&p.stock<=5),open=orders.filter(o=>valid(o)&&o.status!=='Delivered'),sales=orders.filter(o=>['Paid','Collected'].includes(o.payment))
+ const unread=(data.events||[]).filter(x=>!x.seen).length
+ const pending=data.products.filter(p=>p.publication==='Pending').length
+ const {products,orders,customers,reviews}=data,low=products.filter(p=>p.active&&p.publication==='Approved'&&p.stock<=5),open=orders.filter(o=>valid(o)&&o.status!=='Delivered'),sales=orders.filter(o=>['Paid','Collected'].includes(o.payment))
  const sum=a=>a.reduce((n,o)=>n+o.amount,0)
  if(!page){
  const days=Array.from({length:7},(_,i)=>{let d=new Date(Date.now()-(6-i)*86400000);return {name:d.toLocaleDateString('en',{weekday:'short'}),value:sum(orders.filter(o=>valid(o)&&new Date(o.created).toDateString()===d.toDateString()))}})
@@ -42,17 +44,19 @@ function draw(){
  <div class="split"><section><h2>Order value</h2><small>Last 7 days · Includes test and unpaid orders</small><div class="chart">${days.map(d=>'<div title="'+money(d.value)+'"><small>'+Intl.NumberFormat('en',{notation:'compact'}).format(d.value)+'</small><i style="height:'+Math.max(3,124*d.value/peak)+'px"></i><small>'+d.name+'</small></div>').join('')}</div></section><section><div class="row"><h2>Restock soon</h2><button onclick="go(2,'Low stock')">View all</button></div>${low.length?low.slice(0,4).map(p=>'<div class="row mini"><button onclick="product('+p.id+')">'+esc(p.name)+'</button>'+badge(p.stock+' left',true)+'</div>').join(''):'<p>All active products have more than 5 units.</p>'}<small>Today’s deal · ${esc(products[data.deal].name)}</small></section></div>
  <section><div class="row"><h2>Latest orders</h2><button onclick="go(1)">View all</button></div>${orderTable(orders.slice(0,6))}</section>`
  }else{
- const choices=page===1?['Placed','Packed','In transit','Delivered','Awaiting payment','Cancelled','Failed']:page===2?['Low stock','Archived',...departments]:page===5?['Open','In review','Resolved']:page===6?['Pending','Approved','Suspended']:page===7?['Requested','Approved','Declined','Received','Refunded']:[]
+ const choices=page===1?['Placed','Packed','In transit','Delivered','Awaiting payment','Cancelled','Failed']:page===2?['Pending','Rejected','Low stock','Archived',...departments]:page===5?['Open','In review','Resolved']:page===6?['Pending','Approved','Suspended']:page===7?['Requested','Approved','Declined','Received','Refunded']:[]
  $('screen').innerHTML='<div class="row"><h1>'+tabs[page]+'</h1>'+(page===2?'<button class="primary" onclick="product()">+ Add product</button>':'')+'</div><section><div class="row"><input id="find" type="search" placeholder="Search '+tabs[page].toLowerCase()+'" oninput="search=this.value;list()">'+(choices.length?'<select aria-label="Filter" onchange="filter=this.value;list()"><option value="">All</option>'+choices.map(c=>'<option '+(filter===c?'selected':'')+'>'+c+'</option>').join('')+'</select>':'')+'</div><div id="list"></div></section>'
  $('find').value=search;list()
  }
+ if(!page&&(unread||pending))$('screen').insertAdjacentHTML('afterbegin',`<section class="row" role="status">${unread?`<button onclick="go(11)">Security alerts · ${unread}</button>`:''}${pending?`<button onclick="go(2,'Pending')">Listings to review · ${pending}</button>`:''}</section>`)
  $('screen').innerHTML+='<div class="row"><small>Paystack '+(data.gateway||'off')+' · Updated '+new Date().toLocaleTimeString()+'</small><button onclick="refresh().catch(fail)">Refresh data</button></div>'
 }
 function list(){
  const {products,orders,customers,reviews}=data,match=x=>JSON.stringify(x).toLowerCase().includes(search.toLowerCase())
  if(page===1)$('list').innerHTML=orderTable(orders.filter(o=>match(o)&&(!filter||o.status===filter)))
- if(page===2)$('list').innerHTML=table(['Product','Department','Price','Stock','Visibility',''],products.filter(p=>match(p)&&(!filter||p.department===filter||filter==='Low stock'&&p.stock<=5&&p.active||filter==='Archived'&&!p.active)).map(p=>['<b>'+esc(p.name)+'</b><small>'+esc(p.seller||'ShopEase')+' · '+esc(p.description)+'</small>',p.department,money(p.price),badge(p.stock,p.stock<=5),p.active?'Listed':'Archived','<button onclick="product('+p.id+')">Edit</button>']))
- if(page===3)$('list').innerHTML=table(['Name','Email','Joined','Orders','Order value'],customers.filter(match).map(c=>{const a=orders.filter(o=>o.uid===c.id&&valid(o));return [esc(c.name),esc(c.email),new Date(c.created).toLocaleDateString('en-GB'),a.length,money(a.reduce((n,o)=>n+o.amount,0))]}))
+ if(page===2)$('list').innerHTML=table(['Product','Department','Price','Stock','Visibility',''],products.filter(p=>match(p)&&(!filter||p.publication===filter||p.department===filter||filter==='Low stock'&&p.stock<=5&&p.active||filter==='Archived'&&!p.active)).map(p=>['<b>'+esc(p.name)+'</b><small>'+esc(p.seller||'ShopEase')+' · '+esc(p.description)+'</small>',p.department,money(p.price),badge(p.stock,p.stock<=5),p.publication!=='Approved'?badge(p.publication,true):p.active?'Listed':'Archived',(p.publication==='Pending'?`<button onclick="reviewListing(${p.id})">Review</button>`:'')+'<button onclick="product('+p.id+')">Edit</button>']))
+ if(page===3)$('list').innerHTML=table(['Name','Email','Joined','Orders','Order value','Access',''],customers.filter(match).map(c=>{const a=orders.filter(o=>o.uid===c.id&&valid(o));return [esc(c.name),esc(c.email),new Date(c.created).toLocaleDateString('en-GB'),a.length,money(a.reduce((n,o)=>n+o.amount,0)),badge(c.access,c.access!=='Active'),`<button onclick="chooseAccess(${c.id})">Manage</button>`]}))
+ if(page>=9)extraAdmin(match)
  if(page===7)$('list').innerHTML=table(['Return','Order','Item','Refund','Status',''],data.returns.filter(r=>match(r)&&(!filter||r.status===filter)).map(r=>[
   '#'+r.id+'<small>'+new Date(r.created).toLocaleDateString('en-GB')+'</small>',esc(r.oid.slice(-7)),esc(r.item),money(r.amount),badge(r.status,r.status==='Requested'),'<button onclick="inspectReturn('+r.id+')">Review</button>']))
  if(page===8)$('list').innerHTML='<small>Latest 500 events</small>'+table(['When','Account','Role','Activity','Reference'],data.activity.filter(match).map(r=>[
@@ -187,7 +191,7 @@ function analytics(paid){
 }
 function inspectDay(button){$('dayReadout').textContent=button.title}
 function stockAlerts(items){
- return items.filter(p=>p.active&&p.stock<=5).sort((a,b)=>a.stock-b.stock||a.id-b.id)
+ return items.filter(p=>p.active&&p.publication==='Approved'&&p.stock<=5).sort((a,b)=>a.stock-b.stock||a.id-b.id)
 }
 let checkingInventory=false
 async function checkInventory(){
@@ -228,7 +232,7 @@ function drawVendor(){
  $('tabs').innerHTML=['Products','Orders','Complaints','Analytics','Restock ('+low.length+')'].map((label,i)=>`<button class="${page===i?'on':''}" onclick="go(${i})">${label}</button>`).join('')
  const paid=sales.filter(x=>valid(x)&&['Paid','Collected'].includes(x.payment))
  if(low.length&&page!==4)$('screen').innerHTML+=`<section role="status" class="row" style="background:#fff5de;border-color:#efce87;padding:16px"><div><b>Inventory alert</b><small>${empty} sold out · ${low.length-empty} low stock (1–5 left)</small></div><button onclick="go(4)">Review stock →</button></section>`
- const metrics=[['Listed products',products.filter(p=>p.active).length],['Open orders',new Set(sales.filter(x=>valid(x)&&x.status!=='Delivered').map(x=>x.id)).size],['Units sold',paid.reduce((n,x)=>n+x.quantity,0)],['Gross sales',money(paid.reduce((n,x)=>n+x.gross,0))]]
+ const metrics=[['Listed products',products.filter(p=>p.active&&p.publication==='Approved').length],['Open orders',new Set(sales.filter(x=>valid(x)&&x.status!=='Delivered').map(x=>x.id)).size],['Units sold',paid.reduce((n,x)=>n+x.quantity,0)],['Gross sales',money(paid.reduce((n,x)=>n+x.gross,0))]]
  $('screen').innerHTML+='<div class="tiles">'+metrics.map(([title,value])=>`<div class="tile"><small>${title}</small><strong>${value}</strong></div>`).join('')+'</div>'
  let content
  if(page===3)content=analytics(paid)
@@ -237,11 +241,12 @@ function drawVendor(){
   '<button class="primary" onclick="product('+p.id+')">Restock</button>'])):'<p>All listed items have more than 5 units in stock.</p>'
  if(page===0)content=table(['Product','Price','Stock','Visibility',''],products.map(p=>[
   `<img width="48" height="48" style="object-fit:contain;vertical-align:middle" src="/photo/${p.id}?v=${p.revision}" alt=""> <b>${esc(p.name)}</b>`,
-  money(p.price),badge(p.stock,p.stock<=5),p.active?'Listed':'Archived',`<button onclick="product(${p.id})">Edit</button>`]))
+  money(p.price),badge(p.stock,p.stock<=5),p.publication!=='Approved'?badge(p.publication,true)+'<small>'+esc(p.note)+'</small>':p.active?'Listed':'Archived',`<button onclick="product(${p.id})">Edit</button>`]))
  if(page===1)content=table(['Order','Product','Quantity','Subtotal','Payment','Status'],sales.map(x=>[
   '#'+esc(x.id.slice(-7))+'<small>'+new Date(x.created).toLocaleDateString('en-GB')+'</small>',esc(x.item)+'<small>'+esc(x.variant)+'</small>',x.quantity,money(x.gross),esc(x.payment),badge(x.status,x.status!=='Delivered')]))
  if(page===2)content=table(['Date','Item','Reason','Status'],issues.map(x=>[new Date(x.created).toLocaleDateString('en-GB'),esc(x.item),esc(x.reason),esc(x.status)]))
  $('screen').innerHTML+=`<section><div class="row"><h2>${['Your products','Order items','Item complaints','Sales analytics','Restock inventory'][page]}</h2>${reload}</div>${content}</section>
+ <p>Current commission · ${v.rate}% · Recorded on paid sales before refunds · ${money(paid.reduce((sum,x)=>sum+x.commission,0))}</p>
  <small>Gross sales include paid and collected items before order discounts, excluding delivery. ShopEase manages shipping and complaint resolution.</small>`
 }
 function customizeStore(){
@@ -262,9 +267,10 @@ function customizeStore(){
 }
 async function inspectReturn(id){
  const r=data.returns.find(x=>x.id===id),order=data.orders.find(o=>o.id===r.oid)
- const next={Requested:['Approved','Declined'],Approved:['Received'],Received:['Refunded']}[r.status]||[]
+ const job=data.jobs.find(j=>j.rid===id)
+ const next=job?[]:{Requested:['Approved','Declined'],Approved:['Received'],Received:['Refunded']}[r.status]||[]
  dialog('Return #'+id,`<h3>${esc(r.item)}</h3><p>${esc(r.oid)} · ${esc(order?.customer)} · ${esc(order?.payment)}</p>
- <p>${esc(r.reason)}</p><div id="returnProof"></div><h3>${money(r.amount)} · ${esc(r.status)}</h3><p>${esc(r.note)}</p>
+ <p>${esc(r.reason)}</p><div id="returnProof"></div>${job?'<p>Paystack · '+esc(job.state)+' · See Refunds</p>':r.status==='Approved'&&data.automatic&&['Paid','Test paid'].includes(order?.payment)?'<p>Marking received will initiate a Paystack refund.</p>':''}<h3>${money(r.amount)} · ${esc(r.status)}</h3><p>${esc(r.note)}</p>
  ${next.length?`<form id="decisionForm"><label>Next status<select name="status">${next.map(x=>'<option>'+x+'</option>').join('')}</select></label>
  <label>Message to customer<input name="note" required maxlength="300" placeholder="Next steps or refund confirmation"></label>
  ${r.status==='Received'?'<label><input name="paid" type="checkbox" required> I verified the refund was processed externally. This button does not transfer money.</label>':''}
@@ -282,4 +288,86 @@ async function inspectReturn(id){
  }catch(err){area.textContent=err.message}
 }
 
+function chooseAccess(id){
+ const c=data.customers.find(x=>x.id===id)
+ dialog('Customer access',`<h3>${esc(c.name)}</h3><p>${esc(c.email)}</p><p>Suspending or banning signs this customer out immediately. Orders remain on record.</p>
+ <label>Access<select id="accessState">${['Active','Suspended','Banned'].map(x=>`<option ${x===c.access?'selected':''}>${x}</option>`).join('')}</select></label>
+ <button class="primary" onclick="change('access',{uid:${id},state:$('accessState').value})">Save access</button>`)
+}
+function reviewListing(id){
+ const p=data.products.find(x=>x.id===id)
+ dialog('Review listing',`<h3>${esc(p.name)}</h3><p>${esc(p.seller)} · ${money(p.price)} · ${esc(p.department)}</p><p>${esc(p.description)}</p>
+ ${Array.from({length:p.extras+1},(_,j)=>`<img style="width:45%;max-height:190px;object-fit:contain" alt="Photo ${j+1}" src="${j?'/gallery/'+id+'/'+j:'/photo/'+id}?v=${p.revision}">`).join('')}
+ <label>Reason if rejected<input id="reason" maxlength="240"></label>
+ <button class="primary" id="acceptListing">Approve</button><button id="rejectListing">Reject</button>`)
+ const decide=status=>change('publication',{pid:id,revision:p.revision,status,note:$('reason').value})
+ $('acceptListing').onclick=()=>decide('Approved')
+ $('rejectListing').onclick=()=>decide('Rejected')
+}
+function commission(uid){
+ const v=data.vendors.find(x=>x.uid===uid)
+ dialog('Commission rate',`<h3>${esc(v.name)}</h3><p>Applies to future item sales after discounts. Delivery is excluded. No payouts are made here.</p>
+ <form id="rateForm"><label>Rate (%)<input type="number" min="0" max="100" required id="rate" value="${v.rate}"></label><button class="primary">Save rate</button></form>`)
+ $('rateForm').onsubmit=e=>{e.preventDefault();change('rate',{uid,rate:Number($('rate').value)})}
+}
+function offerForm(index=-1){
+ const o=data.offers[index]||{code:'',percent:10,enabled:1}
+ dialog('Coupon',`<form id="offerForm"><label>Code<input id="offerCode" required pattern="[A-Za-z0-9_\\-]{3,24}" maxlength="24" value="${esc(o.code)}" ${index>=0?'readonly':''}></label>
+ ${o.code==='SHIPFREE'?'<p>Waive standard delivery charges only.</p>':`<label>Discount (%)<input type="number" min="1" max="99" required id="percent" value="${o.percent}"></label>`}
+ <label>Visibility<select id="enabled"><option>Active</option><option ${o.enabled?'':'selected'}>Disabled</option></select></label>
+ <small>Active codes appear at checkout.</small><button class="primary">Save coupon</button></form>`)
+ $('offerForm').onsubmit=e=>{e.preventDefault();change('offer',{code:$('offerCode').value,percent:Number($('percent')?.value||0),enabled:!$('enabled').selectedIndex})}
+}
+function setupFactor(){
+ const active=data.factors
+ dialog('Authenticator app',`<form id="factorForm"><label>Current password<input required type="password" autocomplete="current-password" id="factorPassword"></label>
+ <div id="secretHelp"></div><label id="factorPrompt" ${active?'':'hidden'}>Authenticator or recovery code<input autocomplete="one-time-code" id="factorCode" maxlength="32"></label>
+ <button class="primary" id="factorButton">${active?'Disable 2FA':'Get setup key'}</button></form>`)
+ let challenge='',action=active?'disable':'start'
+ $('factorForm').onsubmit=async e=>{
+  e.preventDefault()
+  const btn=$('factorButton')
+  btn.disabled=true
+  try{
+   const r=await api('factor',{action,challenge,password:$('factorPassword').value,code:$('factorCode').value.trim()})
+   if(!btn.isConnected)return
+   if(action==='start'){
+    challenge=r.challenge
+    $('secretHelp').innerHTML='<p>In your authenticator, add ShopEase as a time-based account using this private setup key.</p><code style="overflow-wrap:anywhere">'+esc(r.secret)+'</code>'
+    $('factorPrompt').hidden=false;btn.textContent='Confirm and enable';action='enable'
+   }else{
+    data.factors=!!r.recovery
+    draw()
+    if(r.recovery)dialog('2FA enabled','<p>Save this single-use recovery code privately before closing.</p><code style="overflow-wrap:anywhere">'+esc(r.recovery)+'</code>')
+    else{$('edit').close();notify('Authenticator disabled')}
+   }
+  }catch(err){fail(err)}finally{btn.disabled=false}
+ }
+}
+function extraAdmin(match){
+ const a=$('list')
+ if(page===9)a.innerHTML='<button class="primary" onclick="offerForm()">New coupon</button>'+table(['Code','Discount','Status',''],data.offers.filter(match).map(o=>[esc(o.code),o.code==='SHIPFREE'?'Standard shipping':o.percent+'%',badge(o.enabled?'Active':'Disabled',!o.enabled),`<button onclick="offerForm(${data.offers.indexOf(o)})">Edit</button>`]))
+ if(page===10)a.innerHTML='<small>Recorded on paid or collected items, before refunds. Existing orders keep their original rates.</small>'+table(['Store','Rate','Commission',''],data.vendors.filter(match).map(v=>[esc(v.name),v.rate+'%',money(v.commission),`<button onclick="commission(${v.uid})">Set rate</button>`]))
+ if(page===11){
+  const alerts=data.events.filter(x=>!x.seen)
+  a.innerHTML=`<div class="row"><h3>Admin 2FA · ${data.factors?'On':'Off'}</h3><button class="primary" onclick="setupFactor()">${data.factors?'Manage':'Set up'} authenticator</button></div>
+  <p>Alerts flag failed attempts and unfamiliar device or network combinations.</p>
+  ${alerts.length?`<button onclick="change('acknowledge',{through:${Math.max(...alerts.map(x=>x.id))}})">Mark alerts as read</button>`:''}`+
+  table(['Time','Account','Role','Event','Device / network'],data.events.filter(match).map(x=>[new Date(x.created).toLocaleString('en-GB'),esc(x.name),esc(x.role),badge(x.event,!x.seen),esc(x.device)]))
+ }
+ if(page===12)a.innerHTML=`<p>Automatic Paystack refunds · ${data.automatic?'On':'Off'}</p><small>Eligible new paid cancellations and received returns only. Cash refunds require manual processing. Check the provider before taking any manual action.</small>`+
+ table(['Order','Reference','Amount','Status',''],data.jobs.filter(match).map(j=>[esc(j.oid),esc(j.ref),money(j.amount),badge(j.state,j.state!=='processed'),j.provider?`<button onclick="refreshRefund(${data.jobs.indexOf(j)})">Check status</button>`:'Review in Paystack']))
+}
+function refreshRefund(index){change('refund-status',{ref:data.jobs[index].ref})}
+
+if(!selling)setInterval(async()=>{
+ if(!data||document.hidden||$('edit').open)return
+ try{
+  const {count}=await api('alerts')
+  if(count>(data.events||[]).filter(x=>!x.seen).length){
+   notify('New sign-in alerts. Check Security.')
+   if(!$('edit').open&&[0,11].includes(page))await refresh()
+  }
+ }catch{}
+},60000)
 init().catch(fail)
