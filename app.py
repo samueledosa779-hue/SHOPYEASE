@@ -82,6 +82,12 @@ CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY,uid INTEGER REFERENCES use
 CREATE TABLE IF NOT EXISTS vendors(
     uid INTEGER PRIMARY KEY REFERENCES users, description TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'Pending' CHECK(status IN ('Pending','Approved','Suspended')));
+CREATE TABLE IF NOT EXISTS verified_stores(
+    uid INTEGER PRIMARY KEY REFERENCES vendors(uid), reviewer INTEGER NOT NULL REFERENCES users(id), created INTEGER NOT NULL);
+CREATE TRIGGER IF NOT EXISTS unverify_suspended AFTER UPDATE OF status ON vendors
+WHEN NEW.status != 'Approved' BEGIN DELETE FROM verified_stores WHERE uid=NEW.uid; END;
+CREATE TRIGGER IF NOT EXISTS unverify_renamed AFTER UPDATE OF name ON users
+WHEN NEW.role='vendor' AND NEW.name!=OLD.name BEGIN DELETE FROM verified_stores WHERE uid=NEW.id; END;
 CREATE TABLE IF NOT EXISTS activity(id INTEGER PRIMARY KEY,created INTEGER,actor INTEGER,action TEXT,subject TEXT);
 CREATE TABLE IF NOT EXISTS gallery(pid INTEGER REFERENCES products,slot INTEGER,image TEXT,PRIMARY KEY(pid,slot));
 CREATE TABLE IF NOT EXISTS branding(uid INTEGER PRIMARY KEY REFERENCES vendors,logo TEXT,banner TEXT);
@@ -287,6 +293,7 @@ def dashboard(admin,user):
         (SELECT count(*) FROM gallery WHERE pid=products.id) AS extras,
         coalesce((SELECT length(logo)>0 FROM branding WHERE uid=products.vendor),0) AS logo,
         coalesce((SELECT length(banner)>0 FROM branding WHERE uid=products.vendor),0) AS banner,
+        EXISTS(SELECT 1 FROM verified_stores WHERE uid=products.vendor) AS verified,
         (SELECT name FROM users WHERE id=products.vendor) AS seller,
         (SELECT description FROM vendors WHERE uid=products.vendor) AS bio
         FROM products ORDER BY id"""))
@@ -297,6 +304,7 @@ def dashboard(admin,user):
         data["activity"] = rows("""SELECT a.*,u.role,u.name FROM activity a LEFT JOIN users u
             ON a.actor=u.id ORDER BY a.id DESC LIMIT 500""")
         data["vendors"] = rows("""SELECT v.*,u.name,u.email,u.created,
+            EXISTS(SELECT 1 FROM verified_stores WHERE uid=v.uid) AS verified,
             (SELECT count(*) FROM products WHERE vendor=v.uid) AS listings
             FROM vendors v JOIN users u ON u.id=v.uid ORDER BY v.status='Pending' DESC,u.created DESC""")
         data["reports"] = rows("""SELECT r.*,u.name,u.email FROM reports r JOIN users u
@@ -638,9 +646,30 @@ def save_listing(b,actor,vendor=None):
     record(actor,"Created product" if b.get("id") is None else "Edited product",pid)
 
 
+def set_verification(admin,b):
+    uid,enable = b.get("uid"),b.get("verified")
+    check(admin["role"]=="admin","Administrator required.",403)
+    check(integer(uid) and type(enable) is bool)
+    with transaction() as conn:
+        check(one("""SELECT 1 FROM vendors v JOIN users u ON u.id=v.uid
+                     WHERE v.uid=? AND v.status='Approved' AND u.name=?""",uid,text(b.get("name"),45)),
+              "Store changed or is not approved. Refresh before reviewing.",409)
+        if enable:
+            updated = conn.execute("INSERT OR IGNORE INTO verified_stores VALUES(?,?,?)",(uid,admin["id"],now()))
+        else:
+            updated = conn.execute("DELETE FROM verified_stores WHERE uid=?",(uid,))
+        check(updated.rowcount,"Verification changed. Refresh the dashboard.",409)
+        record(admin["id"],"Verified store" if enable else "Removed store verification",uid)
+
+
+def vendor_stock(uid):
+    check(one("SELECT uid FROM vendors WHERE uid=? AND status='Approved'",uid),"Store unavailable.",403)
+    return {"items":rows("SELECT id,revision FROM products WHERE vendor=? ORDER BY id DESC",uid)}
+
+
 def vendor_dashboard(user):
     uid = user["id"]
-    vendor = dict(one("SELECT status,description FROM vendors WHERE uid=?",uid))
+    vendor = dict(one("SELECT status,description,uid IN (SELECT uid FROM verified_stores) AS verified FROM vendors WHERE uid=?",uid))
     vendor["name"] = user["name"]
     if vendor["status"] != "Approved":
         return {"vendor":vendor}
@@ -652,7 +681,7 @@ def vendor_dashboard(user):
         for order in db().execute("SELECT id,created,status,payment,details FROM orders ORDER BY created DESC"):
             for line in json.loads(order["details"]).get("lines",[]):
                 if line["i"] in owned:
-                    sales.append(dict(id=order["id"],created=order["created"],status=order["status"],
+                    sales.append(dict(id=order["id"],pid=line["i"],created=order["created"],status=order["status"],
                                       payment=order["payment"],item=line["name"],variant=line.get("variant",""),
                                       quantity=line["n"],gross=line["price"]*line["n"]))
     # Never expose customer contact details or private report text to sellers.
@@ -675,6 +704,8 @@ def vendor_api(op):
     check(user,"Sign in to continue.",401)
     if op=="dashboard":
         return vendor_dashboard(user)
+    if op=="stock":
+        return vendor_stock(user["id"])
     if op=="chat":
         check(one("SELECT uid FROM vendors WHERE uid=? AND status='Approved'",user["id"]),"Store unavailable.",403)
         return conversation(user,b)
@@ -724,6 +755,8 @@ def api(op):
         row = one("SELECT proof FROM returns WHERE id=?",b["id"])
         check(row and row[0],"No photo.",404)
         return {"photo":row[0]}
+    elif admin and op=="verify-store":
+        set_verification(user,b)
     elif admin and op=="vendor-status":
         check(integer(b.get("uid")) and b.get("status") in ("Approved","Suspended"))
         updated = db().execute("UPDATE vendors SET status=? WHERE uid=? AND status=?",
