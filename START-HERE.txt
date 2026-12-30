@@ -26,6 +26,6 @@ For a server use one instance with persistent writable storage at /app/data. Set
 
 Developer checks
 
-With the Python environment active and Node installed, run node check.cjs for isolated HTTP and SQLite tests on port 18176. Payment replies are simulated. Run node ui-check.cjs for UI logic tests with a simulated DOM. These are not visual browser tests.
-The entry point is app.py. Customer and dashboard files live in source. seed.json initializes products. catalog.json supplies delivery rates and daily product rotation. When changing fees or promotions, update both the server and the client preview.
+With the Python environment active and Node installed, run node tests/api-tests.cjs for isolated HTTP and SQLite tests on port 18176. Payment replies are simulated. Run node tests/ui-tests.cjs for UI logic tests with a simulated DOM. These are not visual browser tests.
+The entry point is app.py. Customer and dashboard files live in frontend/. backend/app.py contains the Flask application. backend/seed.json initializes products. backend/catalog.json supplies delivery rates and daily product rotation. When changing fees or promotions, update both the server and the client preview.
 

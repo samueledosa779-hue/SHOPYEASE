@@ -1,5 +1,5 @@
 {
   "name":"shopease",
   "private":true,
-  "scripts":{"start":"node app.cjs --open","test":"node check.cjs && node ui-check.cjs"}
+  "scripts":{"start":"node app.cjs --open","test":"node tests/api-tests.cjs && node tests/ui-tests.cjs"}
 }

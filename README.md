@@ -2,6 +2,16 @@
 
 ShopEase runs the storefront and admin dashboard on one Python Flask server using Waitress and SQLite. The frontend uses HTML, CSS and JavaScript.
 
+## Repository layout
+
+- `frontend/`: storefront, admin/vendor dashboard, shared messages, stylesheet and images in `assets/`.
+- `backend/`: Flask routes, database schema and business logic in `app.py`; catalogue and initial product data.
+- `tests/`: isolated API test fixture and simulated UI checks.
+- `docs/`: documentation workspace and review/evidence checklist.
+- `app.py`: compatibility entry point; existing launch commands still work.
+- `data/`: generated SQLite database at runtime, ignored by Git. Keep it when updating.
+- Root configuration: requirements, launchers, Dockerfile, Codespaces and VS Code settings.
+
 ## Windows
 
 1. Download the ZIP and choose **Extract All**. Install [Python 3.12 or newer](https://www.python.org/downloads/).
@@ -23,9 +33,9 @@ For F5, install the VS Code Python extension, select that environment and launch
 
 ## Developer notes
 
-See START-HERE.txt for payments, Docker and operations. The server runs without Node.js. app.cjs is a compatibility shortcut. Optional developer tests use Node with the Python environment activated. Run `node check.cjs` and `node ui-check.cjs` for isolated API and simulated UI tests. The payment provider is simulated during testing.
+See START-HERE.txt for payments, Docker and operations. The server runs without Node.js. app.cjs is a compatibility shortcut. Optional developer tests use Node with the Python environment activated. Run `node tests/api-tests.cjs` and `node tests/ui-tests.cjs` for isolated API and simulated UI tests. The payment provider is simulated during testing.
 
 ## Preview without a backend
 
-Open the root index.html or source/index.html with Live Server. GitHub Pages can also serve the repository root if enabled. The preview includes the built-in catalog, daily deals, search, cart and favourites. Stock is sample data. Sign-in, ordering, payments and administration require the full server.
+Open the root index.html or frontend/index.html with Live Server. GitHub Pages can also serve the repository root if enabled. The preview includes the built-in catalog, daily deals, search, cart and favourites. Stock is sample data. Sign-in, ordering, payments and administration require the full server.
 
